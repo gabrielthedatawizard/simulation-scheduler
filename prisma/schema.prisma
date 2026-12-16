@@ -1,0 +1,104 @@
+// Simulation Scheduler — Postgres schema (Phase 1 persistence model).
+// Wire-up: set DATABASE_URL (Neon/Supabase), run `npx prisma migrate dev`,
+// then swap lib/scheduling/store.ts for Prisma queries.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EventKind {
+  TEACHING
+  EXAM
+  MEETING
+  OTHER
+}
+
+enum EventStatus {
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+  AT_RISK
+}
+
+model School {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  terms     Term[]
+}
+
+model Term {
+  id        String    @id @default(cuid())
+  schoolId  String
+  school    School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name      String // e.g. "2026/27 Term 1"
+  startsAt  DateTime
+  endsAt    DateTime
+  events    ScheduleEvent[]
+
+  @@index([schoolId])
+}
+
+model Teacher {
+  id         String          @id @default(cuid())
+  name       String
+  department String
+  events     ScheduleEvent[]
+}
+
+model Room {
+  id       String          @id @default(cuid())
+  name     String
+  block    String
+  capacity Int?
+  events   ScheduleEvent[]
+}
+
+model ClassGroup {
+  id     String          @id @default(cuid())
+  name   String // e.g. "Form 3A"
+  level  String?
+  events ScheduleEvent[]
+}
+
+model Subject {
+  id     String          @id @default(cuid())
+  name   String
+  code   String?         @unique
+  events ScheduleEvent[]
+}
+
+/// A lesson, exam paper, meeting or other scheduled item.
+/// Invigilation for exams is modelled as a MEETING/OTHER event linked to the
+/// same room+time, or extended with an Invigilator join table in Phase 2.
+model ScheduleEvent {
+  id           String      @id @default(cuid())
+  termId       String
+  term         Term        @relation(fields: [termId], references: [id], onDelete: Cascade)
+  kind         EventKind
+  status       EventStatus @default(CONFIRMED)
+  title        String
+  subjectId    String?
+  subject      Subject?    @relation(fields: [subjectId], references: [id])
+  teacherId    String
+  teacher      Teacher     @relation(fields: [teacherId], references: [id])
+  roomId       String
+  room         Room        @relation(fields: [roomId], references: [id])
+  classGroupId String
+  classGroup   ClassGroup  @relation(fields: [classGroupId], references: [id])
+  startsAt     DateTime
+  endsAt       DateTime
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([teacherId, startsAt])
+  @@index([roomId, startsAt])
+  @@index([classGroupId, startsAt])
+  @@index([startsAt, endsAt])
+}
