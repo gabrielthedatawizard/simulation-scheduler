@@ -44,7 +44,7 @@ export function NewVisitDialog({ open, onOpenChange, caregivers, visits, onCreat
     const name = client.trim()
     // The visit can't sit on top of one the caregiver already has.
     const clash = visits.find((v) => v.caregiver === caregiver && v.start < to && from < v.end)
-    const error = !name ? 'Enter the class group name.' : clash ? `Overlaps ${clash.client} (${clock(clash.start)} – ${clock(clash.end)}). Pick another time or teacher.` : ''
+    const error = !name ? 'Enter the class group name.' : clash ? `Overlaps ${clash.client} (${clock(clash.start)} to ${clock(clash.end)}). Pick another time or teacher.` : ''
 
     const reset = () => {
         setClient('')

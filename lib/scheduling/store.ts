@@ -6,7 +6,7 @@ import type { ClassGroup, Room, ScheduleEvent, Teacher } from "./types";
  * The persistent model lives in `prisma/schema.prisma` (Postgres). Until a
  * DATABASE_URL is configured, the API serves this in-memory store so the
  * deployed demo works end-to-end. POSTs mutate memory only and reset on
- * redeploy — swap these functions for Prisma queries once Postgres is wired.
+ * redeploy. Swap these functions for Prisma queries once Postgres is wired.
  */
 
 export const teachers: Teacher[] = [

@@ -1,4 +1,4 @@
-/** Core scheduling domain types — shared by the UI, the API routes and (later) the Python solver service. */
+/** Core scheduling domain types, shared by the UI, the API routes and (later) the Python solver service. */
 
 export type EventKind = "teaching" | "exam" | "meeting" | "other";
 

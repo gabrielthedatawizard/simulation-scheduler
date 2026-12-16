@@ -56,7 +56,7 @@ const control = 'flex h-[34px] items-center justify-center gap-1.5 rounded-[10px
 /** Demo inbox messages (the bell shows operational alerts; these are read messages). */
 const inboxMessages = [
     { id: 'm1', from: 'Marisol Quintanar', text: 'Form 4A quiz results are ready to review.', time: '12:04 PM' },
-    { id: 'm2', from: 'Desmond Okonjo', text: 'Reported absent today at 8:31 AM — cover arranged.', time: '8:52 AM' },
+    { id: 'm2', from: 'Desmond Okonjo', text: 'Reported absent today at 8:31 AM. Cover arranged.', time: '8:52 AM' },
     { id: 'm3', from: 'System', text: '3 lessons reassigned for cover at 8:52 AM.', time: '8:52 AM' },
 ] as const
 
@@ -386,7 +386,7 @@ export default function SchedulePage() {
                                         </li>
                                     ))}
                                 </ul>
-                                <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">Demo inbox — messages arrive with accounts.</p>
+                                <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">Demo inbox. Messages arrive with accounts.</p>
                             </PopoverContent>
                         </Popover>
                         <Popover open={alertsOpen} onOpenChange={setAlertsOpen}>
@@ -526,7 +526,7 @@ export default function SchedulePage() {
                 <DialogContent className="sm:max-w-[440px]">
                     <DialogHeader>
                         <DialogTitle>Settings</DialogTitle>
-                        <DialogDescription>Board preferences for this demo — they apply immediately and reset on reload.</DialogDescription>
+                        <DialogDescription>Board preferences for this demo. They apply immediately and reset on reload.</DialogDescription>
                     </DialogHeader>
                     <div className="flex flex-col gap-2.5">
                         <ToggleRow label="Dark mode" description="Switch the board to the dark theme." on={dark} onToggle={() => setDark((v) => !v)} />
@@ -543,7 +543,7 @@ export default function SchedulePage() {
                     <DialogHeader>
                         <DialogTitle>Today’s report</DialogTitle>
                         <DialogDescription>
-                            {date.weekday}, {date.month} {date.date} — totals for the full day, independent of the current filter.
+                            {date.weekday}, {date.month} {date.date}. Totals for the full day, independent of the current filter.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid grid-cols-2 gap-2.5">
@@ -571,26 +571,26 @@ export default function SchedulePage() {
                     </DialogHeader>
                     <ul className="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
                         <li>
-                            <span className="font-medium text-foreground">Search</span> — press <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-(--line)">⌘K</kbd> /{' '}
+                            <span className="font-medium text-foreground">Search</span>: press <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-(--line)">⌘K</kbd> /{' '}
                             <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-(--line)">Ctrl+K</kbd> and type a teacher or class name.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">Day / Week</span> — switch ranges; in Week, select any day cell to open that day.
+                            <span className="font-medium text-foreground">Day / Week</span>: switch ranges; in Week, select any day cell to open that day.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">Teachers / Classes</span> — group the board’s rows by teacher or by class group.
+                            <span className="font-medium text-foreground">Teachers / Classes</span>: group the board’s rows by teacher or by class group.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">Blocks</span> — filter by school block (sidebar list or the dropdown); use “+” in the sidebar to add a block.
+                            <span className="font-medium text-foreground">Blocks</span>: filter by school block (sidebar list or the dropdown); use “+” in the sidebar to add a block.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">New lesson</span> — adds a lesson after a clash check against the teacher’s timetable.
+                            <span className="font-medium text-foreground">New lesson</span>: adds a lesson after a clash check against the teacher’s timetable.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">Lesson cards</span> — select any block for its room, teacher and notes, and to message the teacher.
+                            <span className="font-medium text-foreground">Lesson cards</span>: select any block for its room, teacher and notes, and to message the teacher.
                         </li>
                         <li>
-                            <span className="font-medium text-foreground">Reports</span> — sidebar → Reports downloads today’s timetable as CSV.
+                            <span className="font-medium text-foreground">Reports</span>: sidebar → Reports downloads today’s timetable as CSV.
                         </li>
                     </ul>
                     <DialogFooter>

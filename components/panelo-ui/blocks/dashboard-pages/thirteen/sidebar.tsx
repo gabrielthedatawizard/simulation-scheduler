@@ -222,7 +222,7 @@ export function Sidebar({ query, onQuery, searchRef, area, onArea, areaCounts, b
                     <div className="mt-3 rounded-[10px] bg-(--board) px-3 py-2.5 text-[12.5px] ring-1 ring-(--line)">
                         <p className="font-medium">Demo sign-in</p>
                         <p className="mt-1 leading-5 text-muted-foreground">
-                            You are browsing as the timetable coordinator — no password in this demo. Real accounts arrive with the Postgres/auth phase.
+                            You are browsing as the timetable coordinator. No password in this demo. Real accounts arrive with the Postgres/auth phase.
                         </p>
                     </div>
                 </PopoverContent>

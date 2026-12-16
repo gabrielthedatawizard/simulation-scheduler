@@ -48,7 +48,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
     },
 ]
 
-/** School blocks — the board's filter. A lesson's area is where its room sits. */
+/** School blocks: the board's filter. A lesson's area is where its room sits. */
 export const AREAS = ['Main Block', 'Science Block', 'Humanities Wing', 'Sports Complex'] as const
 export type Area = (typeof AREAS)[number]
 
@@ -70,7 +70,7 @@ export type Visit = {
     id: string
     caregiver: string
     client: string
-    /** The full name the lesson card shows, e.g. "Form 3A — Mathematics". */
+    /** The full name the lesson card shows, e.g. "Form 3A · Mathematics". */
     clientFull: string
     service: string
     area: Area
@@ -111,78 +111,78 @@ type Row = [client: string, full: string, service: string, area: Area, start: nu
 
 const shifts: Record<string, Row[]> = {
     marisol: [
-        ['Form 3B', 'Form 3B — Mathematics', 'Mathematics · Room B12', 'Main Block', t(7, 30), t(9), 'completed'],
-        ['Form 4A', 'Form 4A — Mathematics', 'Mathematics · Room B12', 'Main Block', t(10), t(12), 'completed', { drive: 8, evv: 'Room confirmed · B12', note: 'Form 4A quiz results to review' }],
-        ['Form 1C', 'Form 1C — Mathematics', 'Mathematics · Room B12', 'Main Block', t(12, 30), t(13, 30), 'completed', { from: 'desmond', note: 'Cover lesson for Desmond' }],
-        ['Form 3A', 'Form 3A — Mathematics', 'Mathematics · Room B14', 'Main Block', t(14, 30), t(16), 'confirmed', { drive: 18 }],
-        ['Form 2C', 'Form 2C — Mathematics', 'Mathematics · Room B12', 'Main Block', t(16, 30), t(18), 'confirmed', { drive: 15 }],
+        ['Form 3B', 'Form 3B · Mathematics', 'Mathematics · Room B12', 'Main Block', t(7, 30), t(9), 'completed'],
+        ['Form 4A', 'Form 4A · Mathematics', 'Mathematics · Room B12', 'Main Block', t(10), t(12), 'completed', { drive: 8, evv: 'Room confirmed · B12', note: 'Form 4A quiz results to review' }],
+        ['Form 1C', 'Form 1C · Mathematics', 'Mathematics · Room B12', 'Main Block', t(12, 30), t(13, 30), 'completed', { from: 'desmond', note: 'Cover lesson for Desmond' }],
+        ['Form 3A', 'Form 3A · Mathematics', 'Mathematics · Room B14', 'Main Block', t(14, 30), t(16), 'confirmed', { drive: 18 }],
+        ['Form 2C', 'Form 2C · Mathematics', 'Mathematics · Room B12', 'Main Block', t(16, 30), t(18), 'confirmed', { drive: 15 }],
     ],
     abena: [
-        ['Form 2A', 'Form 2A — English', 'English · Room H1', 'Humanities Wing', t(7), t(8, 30), 'completed'],
-        ['Form 4C', 'Form 4C — English', 'English · Room H1', 'Humanities Wing', t(15, 30), t(17), 'confirmed'],
-        ['Form 3A', 'Form 3A — English', 'English · Room B20', 'Main Block', t(17, 30), t(19), 'confirmed', { drive: 12 }],
+        ['Form 2A', 'Form 2A · English', 'English · Room H1', 'Humanities Wing', t(7), t(8, 30), 'completed'],
+        ['Form 4C', 'Form 4C · English', 'English · Room H1', 'Humanities Wing', t(15, 30), t(17), 'confirmed'],
+        ['Form 3A', 'Form 3A · English', 'English · Room B20', 'Main Block', t(17, 30), t(19), 'confirmed', { drive: 12 }],
     ],
     davi: [
-        ['Form 4B', 'Form 4B — Physics', 'Physics · Science Lab 2', 'Science Block', t(7), t(8, 30), 'completed'],
-        ['Form 3C', 'Form 3C — Physics', 'Physics · Science Lab 2', 'Science Block', t(9), t(10, 30), 'completed', { drive: 24 }],
-        ['Form 2B', 'Form 2B — Physics', 'Physics · Room B8', 'Main Block', t(11), t(12, 30), 'completed'],
-        ['Form 4A', 'Form 4A — Physics', 'Physics · Science Lab 2', 'Science Block', t(13, 30), t(15), 'at-risk', { evv: 'Not checked in · 8 min late', note: 'Davi is running late from Form 2B' }],
-        ['Form 3A', 'Form 3A — Physics', 'Physics · Science Lab 2', 'Science Block', t(16), t(17, 30), 'confirmed'],
+        ['Form 4B', 'Form 4B · Physics', 'Physics · Science Lab 2', 'Science Block', t(7), t(8, 30), 'completed'],
+        ['Form 3C', 'Form 3C · Physics', 'Physics · Science Lab 2', 'Science Block', t(9), t(10, 30), 'completed', { drive: 24 }],
+        ['Form 2B', 'Form 2B · Physics', 'Physics · Room B8', 'Main Block', t(11), t(12, 30), 'completed'],
+        ['Form 4A', 'Form 4A · Physics', 'Physics · Science Lab 2', 'Science Block', t(13, 30), t(15), 'at-risk', { evv: 'Not checked in · 8 min late', note: 'Davi is running late from Form 2B' }],
+        ['Form 3A', 'Form 3A · Physics', 'Physics · Science Lab 2', 'Science Block', t(16), t(17, 30), 'confirmed'],
     ],
     noemi: [
-        ['Form 1A', 'Form 1A — History', 'History · Room H2', 'Humanities Wing', t(8), t(9, 30), 'completed'],
-        ['Form 4A', 'Form 4A — History', 'History · Room H2', 'Humanities Wing', t(10), t(11, 30), 'completed', { drive: 14 }],
-        ['Form 2D', 'Form 2D — History', 'History · Room H3', 'Humanities Wing', t(11, 45), t(13, 15), 'completed', { drive: 7 }],
-        ['Form 3B', 'Form 3B — History', 'History · Room H2', 'Humanities Wing', t(14, 30), t(16), 'confirmed'],
+        ['Form 1A', 'Form 1A · History', 'History · Room H2', 'Humanities Wing', t(8), t(9, 30), 'completed'],
+        ['Form 4A', 'Form 4A · History', 'History · Room H2', 'Humanities Wing', t(10), t(11, 30), 'completed', { drive: 14 }],
+        ['Form 2D', 'Form 2D · History', 'History · Room H3', 'Humanities Wing', t(11, 45), t(13, 15), 'completed', { drive: 7 }],
+        ['Form 3B', 'Form 3B · History', 'History · Room H2', 'Humanities Wing', t(14, 30), t(16), 'confirmed'],
     ],
     hiwot: [
-        ['Form 3A', 'Form 3A — Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(7), t(8), 'completed'],
-        ['Form 4B', 'Form 4B — Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(8, 30), t(10), 'completed', { drive: 13 }],
-        ['Form 2A', 'Form 2A — Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(13), t(14, 30), 'in-progress', { evv: 'Checked in 12:58 PM · Lab 1' }],
-        ['Form 4C', 'Form 4C — Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(16), t(17, 30), 'confirmed'],
+        ['Form 3A', 'Form 3A · Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(7), t(8), 'completed'],
+        ['Form 4B', 'Form 4B · Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(8, 30), t(10), 'completed', { drive: 13 }],
+        ['Form 2A', 'Form 2A · Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(13), t(14, 30), 'in-progress', { evv: 'Checked in 12:58 PM · Lab 1' }],
+        ['Form 4C', 'Form 4C · Chemistry', 'Chemistry · Science Lab 1', 'Science Block', t(16), t(17, 30), 'confirmed'],
     ],
     tessa: [
-        ['Form 1B', 'Form 1B — Art & Design', 'Art & Design · Studio', 'Main Block', t(9), t(10, 30), 'completed'],
-        ['Form 2C', 'Form 2C — Art & Design', 'Art & Design · Studio', 'Main Block', t(15, 30), t(17), 'confirmed'],
-        ['Form 3A', 'Form 3A — Art Exam', 'Art Exam · Studio', 'Main Block', t(17, 15), t(18, 45), 'confirmed', { drive: 9 }],
+        ['Form 1B', 'Form 1B · Art & Design', 'Art & Design · Studio', 'Main Block', t(9), t(10, 30), 'completed'],
+        ['Form 2C', 'Form 2C · Art & Design', 'Art & Design · Studio', 'Main Block', t(15, 30), t(17), 'confirmed'],
+        ['Form 3A', 'Form 3A · Art Exam', 'Art Exam · Studio', 'Main Block', t(17, 15), t(18, 45), 'confirmed', { drive: 9 }],
     ],
     hana: [
-        ['Form 4B', 'Form 4B — Biology', 'Biology · Science Lab 3', 'Science Block', t(9, 30), t(10, 30), 'completed'],
-        ['Form 3A', 'Form 3A — Biology', 'Biology · Science Lab 3', 'Science Block', t(11), t(12), 'completed', { drive: 17 }],
-        ['Form 4B', 'Form 4B — Biology Exam', 'Biology Exam · Main Hall', 'Main Block', t(13), t(14), 'in-progress', { evv: 'Checked in 12:56 PM · Main Hall' }],
-        ['Form 2A', 'Form 2A — Biology', 'Biology · Science Lab 3', 'Science Block', t(14, 30), t(15, 30), 'confirmed', { drive: 12 }],
-        ['Form 1C', 'Form 1C — Biology', 'Biology · Science Lab 3', 'Science Block', t(16), t(17), 'confirmed', { drive: 10 }],
+        ['Form 4B', 'Form 4B · Biology', 'Biology · Science Lab 3', 'Science Block', t(9, 30), t(10, 30), 'completed'],
+        ['Form 3A', 'Form 3A · Biology', 'Biology · Science Lab 3', 'Science Block', t(11), t(12), 'completed', { drive: 17 }],
+        ['Form 4B', 'Form 4B · Biology Exam', 'Biology Exam · Main Hall', 'Main Block', t(13), t(14), 'in-progress', { evv: 'Checked in 12:56 PM · Main Hall' }],
+        ['Form 2A', 'Form 2A · Biology', 'Biology · Science Lab 3', 'Science Block', t(14, 30), t(15, 30), 'confirmed', { drive: 12 }],
+        ['Form 1C', 'Form 1C · Biology', 'Biology · Science Lab 3', 'Science Block', t(16), t(17), 'confirmed', { drive: 10 }],
     ],
     emil: [
-        ['Form 2B', 'Form 2B — Geography', 'Geography · Room H4', 'Humanities Wing', t(7), t(8, 30), 'completed'],
-        ['Form 4A', 'Form 4A — Geography', 'Geography · Room H4', 'Humanities Wing', t(9, 30), t(11), 'completed'],
-        ['Form 1A', 'Form 1A — Geography', 'Geography · Room H4', 'Humanities Wing', t(11, 30), t(12, 30), 'completed', { drive: 15 }],
-        ['Form 3C', 'Form 3C — Geography', 'Geography · Room H4', 'Humanities Wing', t(13), t(15), 'in-progress', { drive: 11, from: 'desmond', evv: 'Checked in 12:58 PM · H4', note: 'Cover lesson for Desmond' }],
-        ['Form 4C', 'Form 4C — Geography', 'Geography · Room H4', 'Humanities Wing', t(15, 30), t(17), 'confirmed'],
+        ['Form 2B', 'Form 2B · Geography', 'Geography · Room H4', 'Humanities Wing', t(7), t(8, 30), 'completed'],
+        ['Form 4A', 'Form 4A · Geography', 'Geography · Room H4', 'Humanities Wing', t(9, 30), t(11), 'completed'],
+        ['Form 1A', 'Form 1A · Geography', 'Geography · Room H4', 'Humanities Wing', t(11, 30), t(12, 30), 'completed', { drive: 15 }],
+        ['Form 3C', 'Form 3C · Geography', 'Geography · Room H4', 'Humanities Wing', t(13), t(15), 'in-progress', { drive: 11, from: 'desmond', evv: 'Checked in 12:58 PM · H4', note: 'Cover lesson for Desmond' }],
+        ['Form 4C', 'Form 4C · Geography', 'Geography · Room H4', 'Humanities Wing', t(15, 30), t(17), 'confirmed'],
     ],
     bronagh: [
-        ['Form 1C', 'Form 1C — Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(7), t(8, 30), 'completed'],
-        ['Form 3B', 'Form 3B — Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(9), t(11), 'completed', { drive: 19 }],
-        ['Form 2C', 'Form 2C — Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(11, 30), t(13), 'missed', { drive: 12, evv: 'No check-in recorded', note: 'Lesson missed · class in the library' }],
-        ['Form 4A', 'Form 4A — Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(13, 30), t(15, 30), 'in-progress', { drive: 16, from: 'desmond', evv: 'Checked in 1:27 PM · B6', note: 'Cover lesson for Desmond' }],
-        ['Form 2A', 'Form 2A — Kiswahili', 'Kiswahili · Room B7', 'Main Block', t(16), t(17, 30), 'confirmed', { drive: 6 }],
+        ['Form 1C', 'Form 1C · Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(7), t(8, 30), 'completed'],
+        ['Form 3B', 'Form 3B · Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(9), t(11), 'completed', { drive: 19 }],
+        ['Form 2C', 'Form 2C · Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(11, 30), t(13), 'missed', { drive: 12, evv: 'No check-in recorded', note: 'Lesson missed · class in the library' }],
+        ['Form 4A', 'Form 4A · Kiswahili', 'Kiswahili · Room B6', 'Main Block', t(13, 30), t(15, 30), 'in-progress', { drive: 16, from: 'desmond', evv: 'Checked in 1:27 PM · B6', note: 'Cover lesson for Desmond' }],
+        ['Form 2A', 'Form 2A · Kiswahili', 'Kiswahili · Room B7', 'Main Block', t(16), t(17, 30), 'confirmed', { drive: 6 }],
     ],
     gunnar: [
-        ['Form 1A', 'Form 1A — Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(7), t(8, 30), 'completed'],
-        ['Form 3B', 'Form 3B — Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(14, 40), t(16, 10), 'confirmed'],
-        ['Form 4C', 'Form 4C — Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(18), t(19), 'confirmed'],
+        ['Form 1A', 'Form 1A · Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(7), t(8, 30), 'completed'],
+        ['Form 3B', 'Form 3B · Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(14, 40), t(16, 10), 'confirmed'],
+        ['Form 4C', 'Form 4C · Physical Education', 'Physical Education · Sports Field', 'Sports Complex', t(18), t(19), 'confirmed'],
     ],
     priya: [
-        ['Form 2D', 'Form 2D — Literature', 'Literature · Room H5', 'Humanities Wing', t(16), t(17), 'confirmed'],
-        ['Form 3C', 'Form 3C — Literature', 'Literature · Room H5', 'Humanities Wing', t(17, 30), t(19), 'confirmed'],
+        ['Form 2D', 'Form 2D · Literature', 'Literature · Room H5', 'Humanities Wing', t(16), t(17), 'confirmed'],
+        ['Form 3C', 'Form 3C · Literature', 'Literature · Room H5', 'Humanities Wing', t(17, 30), t(19), 'confirmed'],
     ],
     tomas: [
-        ['Form 4C', 'Form 4C — ICT', 'ICT · Computer Lab 4', 'Main Block', t(8), t(9), 'completed'],
-        ['Form 3A', 'Form 3A — ICT', 'ICT · Computer Lab 4', 'Main Block', t(9, 30), t(11), 'completed'],
-        ['Form 2B', 'Form 2B — ICT Practical Exam', 'ICT Practical Exam · Lab 4', 'Main Block', t(17), t(18), 'confirmed'],
+        ['Form 4C', 'Form 4C · ICT', 'ICT · Computer Lab 4', 'Main Block', t(8), t(9), 'completed'],
+        ['Form 3A', 'Form 3A · ICT', 'ICT · Computer Lab 4', 'Main Block', t(9, 30), t(11), 'completed'],
+        ['Form 2B', 'Form 2B · ICT Practical Exam', 'ICT Practical Exam · Lab 4', 'Main Block', t(17), t(18), 'confirmed'],
     ],
     yusuf: [
-        ['Form 1D', 'Form 1D — Mathematics', 'Mathematics · Room B9', 'Main Block', t(11), t(12), 'completed'],
+        ['Form 1D', 'Form 1D · Mathematics', 'Mathematics · Room B9', 'Main Block', t(11), t(12), 'completed'],
     ],
 }
 
@@ -212,7 +212,7 @@ export const alerts = [
 
 /* --------------------------------- Formats --------------------------------- */
 
-/** "7:30", "12:30" — the board's compact clock, no meridiem. */
+/** "7:30", "12:30": the board's compact clock, no meridiem. */
 export const clock = (minutes: number) => `${Math.floor(minutes / 60) % 12 || 12}:${String(minutes % 60).padStart(2, '0')}`
 /** "10:00 AM". */
 export const clockFull = (minutes: number) => `${clock(minutes)} ${minutes < 12 * 60 ? 'AM' : 'PM'}`

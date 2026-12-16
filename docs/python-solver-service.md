@@ -1,4 +1,4 @@
-# Phase 2 — Python auto-scheduling service (planned)
+# Phase 2: Python auto-scheduling service (planned)
 
 The TypeScript clash checker (`lib/scheduling/clash.ts`) only *validates* a
 human-made timetable. Generating a whole timetable automatically is a
@@ -8,7 +8,7 @@ constraint-optimisation problem, and the strongest open tool for it is
 ## Planned service
 
 - **Stack:** Python 3.12 + FastAPI + OR-Tools CP-SAT + SQLAlchemy
-- **Deploy:** separate container (Render / Fly.io / Cloud Run) — CP-SAT runs
+- **Deploy:** separate container (Render / Fly.io / Cloud Run). CP-SAT runs
   are CPU-heavy and long-running, so they don't belong in Vercel functions.
 - **Boundary:** the Next.js app calls it over HTTP behind the same seam as
   today's clash check:

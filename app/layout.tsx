@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SimSchedule — School Timetables & Exam Scheduling",
+  title: "SimSchedule: School Timetables & Exam Scheduling",
   description:
     "Scheduling system for school teaching timetables, exam timetables and planning calendars: day/week boards by teacher or class, block filters and clash-checked scheduling.",
 };

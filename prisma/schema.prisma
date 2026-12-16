@@ -1,4 +1,4 @@
-// Simulation Scheduler — Postgres schema (Phase 1 persistence model).
+// Simulation Scheduler: Postgres schema (Phase 1 persistence model).
 // Wire-up: set DATABASE_URL (Neon/Supabase), run `npx prisma migrate dev`,
 // then swap lib/scheduling/store.ts for Prisma queries.
 
