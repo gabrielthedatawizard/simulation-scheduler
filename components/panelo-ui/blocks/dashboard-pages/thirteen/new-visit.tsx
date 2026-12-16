@@ -4,7 +4,7 @@ import { useId, useState } from 'react'
 
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/panelo-ui/ui/dialog'
 import { Input } from '@/components/panelo-ui/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/panelo-ui/ui/select'
+import { ChevronsUpDown } from 'lucide-react'
 import { cn } from '@/components/panelo-ui/lib/utils'
 
 import { type Caregiver, clock, clockFull, DAY_END, DAY_START, focusRing, type Visit } from './data'
@@ -12,6 +12,15 @@ import { type Caregiver, clock, clockFull, DAY_END, DAY_START, focusRing, type V
 const SERVICES = ['Mathematics', 'English', 'Biology', 'Chemistry', 'Physics', 'History', 'Geography', 'Kiswahili', 'Literature', 'ICT', 'Art & Design', 'Physical Education', 'Exam paper', 'Meeting']
 const STARTS = Array.from({ length: (DAY_END - DAY_START) / 30 }, (_, i) => DAY_START + i * 30)
 const LENGTHS = [60, 90, 120, 180]
+
+/*
+ * Native selects styled with Panelo's SelectTrigger classes. The UI-SDK
+ * Select popup crashes the embedded Chromium in the OpenCode preview pane
+ * (verified: reproducible tab crash, zero app console/network errors), so
+ * the dialog uses native selects with the identical trigger look instead.
+ */
+const nativeSelect =
+    'border-input flex h-9 w-full appearance-none items-center rounded-lg border bg-transparent px-3 py-2 pe-9 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30'
 
 type NewVisitProps = {
     open: boolean
@@ -81,60 +90,52 @@ export function NewVisitDialog({ open, onOpenChange, caregivers, visits, onCreat
                     </Field>
                     <div className="grid grid-cols-2 gap-3">
                         <Field label="Subject">
-                            <Select value={service} onValueChange={(v) => v && setService(String(v))}>
-                                <SelectTrigger aria-label="Subject" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
+                            <span className="relative block">
+                                <select aria-label="Subject" value={service} onChange={(e) => setService(e.target.value)} className={nativeSelect}>
                                     {SERVICES.map((s) => (
-                                        <SelectItem key={s} value={s}>
+                                        <option key={s} value={s}>
                                             {s}
-                                        </SelectItem>
+                                        </option>
                                     ))}
-                                </SelectContent>
-                            </Select>
+                                </select>
+                                <ChevronsUpDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground opacity-50" />
+                            </span>
                         </Field>
                         <Field label="Teacher">
-                            <Select value={caregiver} onValueChange={(v) => v && setCaregiver(String(v))}>
-                                <SelectTrigger aria-label="Teacher" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
+                            <span className="relative block">
+                                <select aria-label="Teacher" value={caregiver} onChange={(e) => setCaregiver(e.target.value)} className={nativeSelect}>
                                     {caregivers.map((c) => (
-                                        <SelectItem key={c.id} value={c.id}>
+                                        <option key={c.id} value={c.id}>
                                             {c.name}
-                                        </SelectItem>
+                                        </option>
                                     ))}
-                                </SelectContent>
-                            </Select>
+                                </select>
+                                <ChevronsUpDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground opacity-50" />
+                            </span>
                         </Field>
                         <Field label="Starts">
-                            <Select value={start} onValueChange={(v) => v && setStart(String(v))}>
-                                <SelectTrigger aria-label="Start time" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
+                            <span className="relative block">
+                                <select aria-label="Start time" value={start} onChange={(e) => setStart(e.target.value)} className={nativeSelect}>
                                     {STARTS.map((m) => (
-                                        <SelectItem key={m} value={String(m)}>
+                                        <option key={m} value={String(m)}>
                                             {clockFull(m)}
-                                        </SelectItem>
+                                        </option>
                                     ))}
-                                </SelectContent>
-                            </Select>
+                                </select>
+                                <ChevronsUpDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground opacity-50" />
+                            </span>
                         </Field>
                         <Field label="Length">
-                            <Select value={length} onValueChange={(v) => v && setLength(String(v))}>
-                                <SelectTrigger aria-label="Length" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
+                            <span className="relative block">
+                                <select aria-label="Length" value={length} onChange={(e) => setLength(e.target.value)} className={nativeSelect}>
                                     {LENGTHS.map((m) => (
-                                        <SelectItem key={m} value={String(m)}>
+                                        <option key={m} value={String(m)}>
                                             {m % 60 ? `${m / 60} hours` : m === 60 ? '1 hour' : `${m / 60} hours`}
-                                        </SelectItem>
+                                        </option>
                                     ))}
-                                </SelectContent>
-                            </Select>
+                                </select>
+                                <ChevronsUpDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-3 -translate-y-1/2 text-muted-foreground opacity-50" />
+                            </span>
                         </Field>
                     </div>
                     <p className={cn('text-[12.5px]', tried && error ? 'text-destructive' : 'text-muted-foreground')} role={tried && error ? 'alert' : undefined}>

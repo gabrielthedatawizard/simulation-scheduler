@@ -69,7 +69,7 @@ export function Board({ title, columnLabel, rows, summary, now, caregiverOf, lab
     }, [flash])
 
     return (
-        <section aria-label={title} className="rounded-[14px] bg-(--board) p-1 ring-1 ring-(--line)">
+        <section id="schedule-board" aria-label={title} className="rounded-[14px] bg-(--board) p-1 ring-1 ring-(--line)">
             <header className="flex min-h-10 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-2.5 py-2">
                 <h2 className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">
                     <CalendarDays className="size-3.5" aria-hidden />
@@ -209,7 +209,7 @@ function Block({ visit, previous, label, caregiver, open, flash, onOpenChange }:
     return (
         <>
             {visit.drive && previous ? (
-                <span aria-hidden className="absolute top-1/2 flex -translate-y-1/2 items-center justify-center px-1" style={{ left: pct(previous.end), width: `calc(${pct(visit.start)} - ${pct(previous.end)})` }}>
+                <span aria-hidden className="drive-link absolute top-1/2 flex -translate-y-1/2 items-center justify-center px-1" style={{ left: pct(previous.end), width: `calc(${pct(visit.start)} - ${pct(previous.end)})` }}>
                     <span className="absolute inset-x-1.5 top-1/2 border-t-[1.5px] border-dotted border-(--line-strong)" />
                     <span className="relative bg-card px-1 font-mono text-[10.5px] text-muted-foreground">{visit.drive}m</span>
                 </span>
@@ -231,7 +231,7 @@ function Block({ visit, previous, label, caregiver, open, flash, onOpenChange }:
                     <span className="truncate font-mono text-[11px] leading-4 text-(--time)">{time}</span>
                 </PopoverTrigger>
                 <PopoverContent side="bottom" align="center" sideOffset={8} className="w-[338px] max-w-[calc(100vw-24px)] rounded-[14px] p-3.5 shadow-xl">
-                    <VisitCard visit={visit} caregiver={caregiver} />
+                    <VisitCard visit={visit} caregiver={caregiver} onClose={() => onOpenChange(false)} />
                 </PopoverContent>
             </Popover>
         </>
@@ -246,7 +246,7 @@ const PILL: Record<Status, string> = {
     'at-risk': 'bg-tone-orange-solid',
 }
 
-function VisitCard({ visit, caregiver }: { visit: Visit; caregiver?: Caregiver }) {
+function VisitCard({ visit, caregiver, onClose }: { visit: Visit; caregiver?: Caregiver; onClose?: () => void }) {
     const [composing, setComposing] = useState(false)
     const [draft, setDraft] = useState('')
     const [sent, setSent] = useState<string | null>(null)
@@ -345,7 +345,7 @@ function VisitCard({ visit, caregiver }: { visit: Visit; caregiver?: Caregiver }
                 </form>
             ) : (
                 <div className="mt-3 flex gap-2">
-                    <a href={`#visit-${visit.id}`} className={cn('flex h-9 flex-1 items-center justify-center gap-1 rounded-[9px] bg-foreground text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>
+                    <a href="#schedule-board" onClick={onClose} className={cn('flex h-9 flex-1 items-center justify-center gap-1 rounded-[9px] bg-foreground text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>
                         Open lesson
                         <ChevronRight className="size-4" aria-hidden />
                     </a>

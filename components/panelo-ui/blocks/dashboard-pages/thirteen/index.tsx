@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, Inbox, MapPin, PanelLeft, Plus } from 'lucide-react'
 
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/panelo-ui/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/panelo-ui/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/panelo-ui/ui/popover'
 import { Sheet, SheetContent, SheetTitle } from '@/components/panelo-ui/ui/sheet'
@@ -10,15 +11,15 @@ import { useMedia } from '@/components/panelo-ui/hooks/use-media'
 import { cn } from '@/components/panelo-ui/lib/utils'
 
 import { Board, type BoardRow, WeekBoard, type WeekRow } from './board'
-import { alerts, AREAS, type Area, caregivers, clockFull, focusRing, NOW, PINNED, type Status, TODAY, type Visit, visits as seed } from './data'
+import { alerts, AREAS, type Area, caregivers, clockFull, focusRing, NOW, PINNED, STATUS, type Status, TODAY, type Visit, visits as seed } from './data'
 import { NewVisitDialog } from './new-visit'
 import { Sidebar } from './sidebar'
 
 /* -------------------------------------------------------------------------- */
 /*  School schedule (Panelo dashboard-pages/thirteen, adapted): who is        */
-/*  teaching where, now. Day and week boards, by teacher or by class, filtered  */
-/*  by block and search; a lesson opens its card in place, and new lessons are   */
-/*  clash-checked before they are added.                                          */
+/*  teaching where, now. Day and week boards, by teacher or by class, filtered */
+/*  by block and search; a lesson opens its card in place, and new lessons are */
+/*  clash-checked before they are added.                                      */
 /* -------------------------------------------------------------------------- */
 
 /** Warm neutrals from the theme: mixing toward --foreground means dark mode flips itself. */
@@ -52,11 +53,19 @@ const segment = 'flex rounded-[10px] bg-(--board) p-[3px] ring-1 ring-(--line)'
 const segmentItem = 'h-7 cursor-pointer rounded-[7px] px-2.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-xs aria-pressed:ring-1 aria-pressed:ring-(--line)'
 const control = 'flex h-[34px] items-center justify-center gap-1.5 rounded-[10px] bg-card text-[13px] font-medium ring-1 ring-(--line) transition-colors hover:bg-(--board)'
 
+/** Demo inbox messages (the bell shows operational alerts; these are read messages). */
+const inboxMessages = [
+    { id: 'm1', from: 'Marisol Quintanar', text: 'Form 4A quiz results are ready to review.', time: '12:04 PM' },
+    { id: 'm2', from: 'Desmond Okonjo', text: 'Reported absent today at 8:31 AM — cover arranged.', time: '8:52 AM' },
+    { id: 'm3', from: 'System', text: '3 lessons reassigned for cover at 8:52 AM.', time: '8:52 AM' },
+] as const
+
 export default function SchedulePage() {
     const [offset, setOffset] = useState(0)
     const [view, setView] = useState<'day' | 'week'>('day')
     const [mode, setMode] = useState<'caregivers' | 'clients'>('caregivers')
-    const [area, setArea] = useState<Area | null>(null)
+    const [blocks, setBlocks] = useState<string[]>([...AREAS])
+    const [area, setArea] = useState<string | null>(null)
     const [query, setQuery] = useState('')
     const [showAll, setShowAll] = useState(false)
     const [selected, setSelected] = useState<string | null>(null)
@@ -65,12 +74,19 @@ export default function SchedulePage() {
     const [creating, setCreating] = useState(false)
     const [collapsed, setCollapsed] = useState(false)
     const [sheet, setSheet] = useState(false)
+    const [alertsOpen, setAlertsOpen] = useState(false)
+    const [inboxOpen, setInboxOpen] = useState(false)
+    const [reportsOpen, setReportsOpen] = useState(false)
+    const [settingsOpen, setSettingsOpen] = useState(false)
+    const [helpOpen, setHelpOpen] = useState(false)
+    const [dark, setDark] = useState(false)
+    const [showDrive, setShowDrive] = useState(true)
     const search = useRef<HTMLInputElement>(null)
     const wide = useMedia('(min-width: 1024px)')
 
     const all = useMemo(() => [...seed, ...added], [added])
 
-    /** The day's visits. Today is the live board; other days replay the route: done before, booked after. */
+    /** The day's lessons. Today is the live board; other days replay the timetable: done before, booked after. */
     const dayVisits = useMemo(
         () =>
             (day: number): Visit[] => {
@@ -91,7 +107,13 @@ export default function SchedulePage() {
 
     const date = dateOf(offset)
     const onShift = new Set(today.map((v) => v.caregiver)).size
-    const areaCounts = Object.fromEntries(AREAS.map((a) => [a, today.filter((v) => v.area === a).length])) as Record<Area, number>
+    const areaCounts = Object.fromEntries(blocks.map((a) => [a, today.filter((v) => v.area === a).length])) as Record<string, number>
+
+    // Dark mode flips the shadcn/Panelo tokens on <html> so portalled dialogs follow too.
+    useEffect(() => {
+        document.documentElement.classList.toggle('dark', dark)
+        return () => document.documentElement.classList.remove('dark')
+    }, [dark])
 
     // ⌘K / Ctrl+K focuses search, opening the drawer first on small screens.
     useEffect(() => {
@@ -104,10 +126,10 @@ export default function SchedulePage() {
             requestAnimationFrame(() => requestAnimationFrame(() => search.current?.focus()))
         }
         window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
+        return () => window.addEventListener('keydown', onKey)
     }, [wide])
 
-    // Desktop opens on the visit the coordinator was reviewing; a phone opens on the board itself.
+    // Desktop opens on the lesson the coordinator was reviewing; a phone opens on the board itself.
     useEffect(() => {
         if (window.matchMedia('(min-width: 1024px)').matches) setSelected('marisol-1')
     }, [])
@@ -117,6 +139,81 @@ export default function SchedulePage() {
         const timer = window.setTimeout(() => setFlash(null), 1800)
         return () => window.clearTimeout(timer)
     }, [flash])
+
+    /** Sidebar nav actions: every item does something visible on this board. */
+    const handleNav = (label: string) => {
+        setSheet(false)
+        switch (label) {
+            case 'Dashboard':
+                setOffset(0)
+                setView('day')
+                setMode('caregivers')
+                setArea(null)
+                setQuery('')
+                setShowAll(false)
+                setSelected(null)
+                break
+            case 'Schedule':
+                setOffset(0)
+                setSelected(null)
+                break
+            case 'Lessons':
+                setMode('clients')
+                setView('day')
+                setSelected(null)
+                break
+            case 'Alerts':
+                setAlertsOpen(true)
+                break
+            case 'Teachers':
+                setMode('caregivers')
+                setSelected(null)
+                break
+            case 'Classes':
+                setMode('clients')
+                setSelected(null)
+                break
+            case 'Exams':
+                setQuery('Exam')
+                setView('day')
+                setSelected(null)
+                break
+            case 'Reports':
+                setReportsOpen(true)
+                break
+        }
+    }
+
+    /** Download today's board as CSV (generated in the browser from board data). */
+    const downloadCsv = () => {
+        const rows: (string | number)[][] = [
+            ['Teacher', 'Lesson', 'Subject · Room', 'Block', 'Start', 'End', 'Status'],
+            ...dayVisits(0).map((v) => [
+                caregiverOf(v.caregiver)?.name ?? v.caregiver,
+                v.clientFull,
+                v.service,
+                String(v.area),
+                clockFull(v.start),
+                clockFull(v.end),
+                STATUS[v.status].label,
+            ]),
+        ]
+        const csv = rows.map((r) => r.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(',')).join('\n')
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `schedule-${TODAY.month.toLowerCase()}-${TODAY.date}.csv`
+        a.click()
+        URL.revokeObjectURL(url)
+    }
+
+    const reportList = dayVisits(0)
+    const reportStats = [
+        { label: 'Lessons today', value: reportList.length },
+        { label: 'Teachers teaching', value: new Set(reportList.map((v) => v.caregiver)).size },
+        { label: 'Exams today', value: reportList.filter((v) => /exam/i.test(v.service)).length },
+        { label: 'Missed / at risk', value: reportList.filter((v) => v.status === 'missed' || v.status === 'at-risk').length },
+    ]
 
     /* ------------------------------- Day rows ------------------------------ */
 
@@ -147,7 +244,7 @@ export default function SchedulePage() {
                   .sort((a, b) => Math.min(...a.map((v) => v.start)) - Math.min(...b.map((v) => v.start)))
                   .map((list) => ({ key: list[0].clientFull, title: list[0].clientFull, subtitle: `${list[0].area} · ${list[0].service}`, visits: list.sort((a, b) => a.start - b.start) }))
 
-    // The called-out row stays last; "Show all" reveals the rest of the shift.
+    // The absent row stays last; "Show all" reveals the rest of the timetable.
     const ordered = [...dayRows.filter((r) => !r.notice), ...dayRows.filter((r) => r.notice)]
     const pinned = ordered.filter((r) => !r.notice).slice(0, PINNED - ordered.filter((r) => r.notice).length)
     const rows = showAll || q || area ? ordered : [...pinned, ...ordered.filter((r) => r.notice)]
@@ -207,11 +304,22 @@ export default function SchedulePage() {
                 setSheet(false)
             }}
             areaCounts={areaCounts}
+            blocks={blocks}
+            onAddBlock={(name) => setBlocks((list) => (list.includes(name) ? list : [...list, name]))}
+            onNav={handleNav}
+            onHelp={() => {
+                setSheet(false)
+                setHelpOpen(true)
+            }}
+            onSettings={() => {
+                setSheet(false)
+                setSettingsOpen(true)
+            }}
         />
     )
 
     return (
-        <div style={theme} className="flex h-svh min-h-[640px] bg-(--page) p-2 text-foreground sm:p-3 [--board-cols:168px_minmax(0,1fr)] md:[--board-cols:208px_minmax(0,1fr)]">
+        <div style={theme} className={cn('flex h-svh min-h-[640px] bg-(--page) p-2 text-foreground sm:p-3 [--board-cols:168px_minmax(0,1fr)] md:[--board-cols:208px_minmax(0,1fr)]', !showDrive && 'hide-drive-links')}>
             {/* Docked sidebar: collapses to nothing on desktop; below lg it lives in a drawer. */}
             <aside inert={collapsed || undefined} className={cn('hidden shrink-0 overflow-hidden transition-[width] duration-300 ease-out lg:block', collapsed ? 'w-0' : 'w-[238px]')}>
                 <div className="h-full w-[238px] py-1 ps-2 pe-3.5">{sidebar}</div>
@@ -239,9 +347,9 @@ export default function SchedulePage() {
                     <nav aria-label="Breadcrumb" className="min-w-0">
                         <ol className="flex items-center gap-2 text-[13.5px]">
                             <li className="hidden text-muted-foreground sm:block">
-                                <a href="#operations" className="rounded-sm hover:text-foreground">
+                                <button type="button" onClick={() => (wide ? setCollapsed(false) : setSheet(true))} className={cn('cursor-pointer rounded-sm hover:text-foreground', focusRing)}>
                                     Operations
-                                </a>
+                                </button>
                             </li>
                             <li aria-hidden className="hidden text-muted-foreground/60 sm:block">
                                 <ChevronRight className="size-3.5" />
@@ -258,10 +366,30 @@ export default function SchedulePage() {
                             </span>
                             {TODAY.short}, {TODAY.month} {TODAY.date} · {clockFull(NOW)}
                         </span>
-                        <a href="#inbox" aria-label="Inbox" className={cn(control, 'size-[34px]', focusRing)}>
-                            <Inbox className="size-4" aria-hidden />
-                        </a>
-                        <Popover>
+                        <Popover open={inboxOpen} onOpenChange={setInboxOpen}>
+                            <PopoverTrigger aria-label="Inbox" className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
+                                <Inbox className="size-4" aria-hidden />
+                            </PopoverTrigger>
+                            <PopoverContent align="end" sideOffset={8} className="w-80 rounded-[14px] p-1.5">
+                                <p className="px-2.5 pt-1.5 pb-2 font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">Inbox · today</p>
+                                <ul className="flex flex-col">
+                                    {inboxMessages.map((m) => (
+                                        <li key={m.id} className="flex gap-2.5 rounded-[9px] px-2.5 py-2 hover:bg-(--board)">
+                                            <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
+                                            <span className="min-w-0 flex-1">
+                                                <span className="flex items-baseline justify-between gap-2">
+                                                    <span className="truncate text-[13px] font-medium">{m.from}</span>
+                                                    <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">{m.time}</span>
+                                                </span>
+                                                <span className="block text-[12.5px] text-muted-foreground">{m.text}</span>
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">Demo inbox — messages arrive with accounts.</p>
+                            </PopoverContent>
+                        </Popover>
+                        <Popover open={alertsOpen} onOpenChange={setAlertsOpen}>
                             <PopoverTrigger aria-label={`Alerts, ${alerts.length} new`} className={cn(control, 'relative size-[34px] cursor-pointer', focusRing)}>
                                 <Bell className="size-4" aria-hidden />
                                 <span aria-hidden className="absolute end-[7px] top-[7px] size-[7px] rounded-full bg-destructive ring-2 ring-card" />
@@ -329,13 +457,13 @@ export default function SchedulePage() {
                                     <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-52">
-                                    <DropdownMenuRadioGroup value={area ?? 'all'} onValueChange={(v) => (setArea(v === 'all' ? null : (String(v) as Area)), setSelected(null))}>
+                                    <DropdownMenuRadioGroup value={area ?? 'all'} onValueChange={(v) => (setArea(v === 'all' ? null : String(v)), setSelected(null))}>
                                         <DropdownMenuRadioItem value="all">All blocks</DropdownMenuRadioItem>
                                         <DropdownMenuSeparator />
-                                        {AREAS.map((a) => (
+                                        {blocks.map((a) => (
                                             <DropdownMenuRadioItem key={a} value={a}>
                                                 <span className="flex-1">{a}</span>
-                                                <span className="font-mono text-[11px] text-muted-foreground">{areaCounts[a]}</span>
+                                                <span className="font-mono text-[11px] text-muted-foreground">{areaCounts[a] ?? 0}</span>
                                             </DropdownMenuRadioItem>
                                         ))}
                                     </DropdownMenuRadioGroup>
@@ -394,6 +522,83 @@ export default function SchedulePage() {
                 </div>
             </main>
 
+            <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+                <DialogContent className="sm:max-w-[440px]">
+                    <DialogHeader>
+                        <DialogTitle>Settings</DialogTitle>
+                        <DialogDescription>Board preferences for this demo — they apply immediately and reset on reload.</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-2.5">
+                        <ToggleRow label="Dark mode" description="Switch the board to the dark theme." on={dark} onToggle={() => setDark((v) => !v)} />
+                        <ToggleRow label="Passing-time links" description="Show dotted links between a teacher’s lessons." on={showDrive} onToggle={() => setShowDrive((v) => !v)} />
+                    </div>
+                    <DialogFooter>
+                        <DialogClose className={cn('h-9 rounded-[9px] bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>Done</DialogClose>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={reportsOpen} onOpenChange={setReportsOpen}>
+                <DialogContent className="sm:max-w-[440px]">
+                    <DialogHeader>
+                        <DialogTitle>Today’s report</DialogTitle>
+                        <DialogDescription>
+                            {date.weekday}, {date.month} {date.date} — totals for the full day, independent of the current filter.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid grid-cols-2 gap-2.5">
+                        {reportStats.map((s) => (
+                            <div key={s.label} className="rounded-[10px] bg-(--board) px-3 py-2.5 ring-1 ring-(--line)">
+                                <p className="font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">{s.label}</p>
+                                <p className="mt-1 text-[20px] leading-6 font-semibold tabular-nums">{s.value}</p>
+                            </div>
+                        ))}
+                    </div>
+                    <DialogFooter>
+                        <DialogClose className={cn('h-9 rounded-[9px] px-3.5 text-[13px] font-medium ring-1 ring-(--line) hover:bg-(--board)', focusRing)}>Close</DialogClose>
+                        <button type="button" onClick={downloadCsv} className={cn('h-9 rounded-[9px] bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>
+                            Download CSV
+                        </button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
+                <DialogContent className="sm:max-w-[440px]">
+                    <DialogHeader>
+                        <DialogTitle>Help and support</DialogTitle>
+                        <DialogDescription>How this timetable board works.</DialogDescription>
+                    </DialogHeader>
+                    <ul className="flex flex-col gap-2 text-[13px] leading-5 text-muted-foreground">
+                        <li>
+                            <span className="font-medium text-foreground">Search</span> — press <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-(--line)">⌘K</kbd> /{' '}
+                            <kbd className="rounded-[5px] px-1.5 py-0.5 font-mono text-[10px] ring-1 ring-(--line)">Ctrl+K</kbd> and type a teacher or class name.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">Day / Week</span> — switch ranges; in Week, select any day cell to open that day.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">Teachers / Classes</span> — group the board’s rows by teacher or by class group.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">Blocks</span> — filter by school block (sidebar list or the dropdown); use “+” in the sidebar to add a block.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">New lesson</span> — adds a lesson after a clash check against the teacher’s timetable.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">Lesson cards</span> — select any block for its room, teacher and notes, and to message the teacher.
+                        </li>
+                        <li>
+                            <span className="font-medium text-foreground">Reports</span> — sidebar → Reports downloads today’s timetable as CSV.
+                        </li>
+                    </ul>
+                    <DialogFooter>
+                        <DialogClose className={cn('h-9 rounded-[9px] bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>Done</DialogClose>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
             <NewVisitDialog
                 open={creating}
                 onOpenChange={setCreating}
@@ -401,7 +606,7 @@ export default function SchedulePage() {
                 visits={dayVisits(0)}
                 onCreate={(draft) => {
                     const id = `new-${added.length + 1}`
-                    const area = caregiverOf(draft.caregiver)?.area ?? AREAS[0]
+                    const area = (caregiverOf(draft.caregiver)?.area ?? blocks[0]) as Area
                     setAdded((list) => [...list, { ...draft, id, area, status: 'confirmed' }])
                     setOffset(0)
                     setView('day')
@@ -410,6 +615,27 @@ export default function SchedulePage() {
                     setFlash(id)
                 }}
             />
+        </div>
+    )
+}
+
+/** A settings row with a working switch. */
+function ToggleRow({ label, description, on, onToggle }: { label: string; description: string; on: boolean; onToggle: () => void }) {
+    return (
+        <div className="flex items-center justify-between gap-4 rounded-[10px] bg-(--board) px-3 py-2.5 ring-1 ring-(--line)">
+            <div className="min-w-0">
+                <p className="text-[13px] font-medium">{label}</p>
+                <p className="text-[12px] leading-4 text-muted-foreground">{description}</p>
+            </div>
+            <button
+                type="button"
+                role="switch"
+                aria-checked={on}
+                aria-label={label}
+                onClick={onToggle}
+                className={cn('relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors', on ? 'bg-foreground' : 'bg-muted-foreground/30', focusRing)}>
+                <span aria-hidden className={cn('absolute top-0.5 size-5 rounded-full bg-card shadow transition-all', on ? 'start-[22px]' : 'start-0.5')} />
+            </button>
         </div>
     )
 }

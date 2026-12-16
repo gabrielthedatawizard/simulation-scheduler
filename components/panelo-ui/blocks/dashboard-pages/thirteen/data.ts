@@ -12,7 +12,7 @@ import { Bell, CalendarDays, ClipboardList, GraduationCap, LayoutGrid, ChartColu
 export const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
 
 export const org = { name: 'SimSchedule', agency: 'School Timetabling' }
-export const user = { name: 'Sarah Kimaro', role: 'Timetable coordinator', avatar: 'https://www.paneloui.com/avatars/jaydon-aminoff.webp' }
+export const user = { name: 'Sarah Kimaro', role: 'Timetable coordinator' } as { name: string; role: string; avatar?: string }
 
 /** The board's day, and the minute it treats as "now". */
 export const TODAY = { weekday: 'Monday', short: 'Mon', month: 'Oct', date: 5 }
