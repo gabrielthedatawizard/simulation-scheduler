@@ -10,6 +10,7 @@ import {
   teachers as memoryTeachers,
 } from "./store";
 import type {
+  AgentStats,
   AuditEntry,
   Catalog,
   CatalogTeacher,
@@ -411,11 +412,24 @@ function rethrowAsInUse(error: unknown, label: string): never {
   throw error;
 }
 
+export class DuplicateTeacherError extends Error {}
+
+/** Normalized comparison key for catalog names (trim, collapse spaces, lowercase). */
+export function normalizeCatalogName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 export async function createTeacher(input: { name: string; department: string; homeBlock: string; avatar?: string }): Promise<CatalogTeacher> {
+  const normalized = normalizeCatalogName(input.name);
   if (getStorageBackend() === "postgres") {
+    const existing = await prisma.teacher.findMany({ select: { id: true, name: true } });
+    const clash = existing.find((t) => normalizeCatalogName(t.name) === normalized);
+    if (clash) throw new DuplicateTeacherError(`A teacher named "${clash.name}" already exists.`);
     const t = await prisma.teacher.create({ data: input });
     return { id: t.id, name: t.name, department: t.department, homeBlock: t.homeBlock, avatar: t.avatar ?? undefined, calledOut: t.calledOut };
   }
+  const clash = memoryTeachers.find((t) => normalizeCatalogName(t.name) === normalized);
+  if (clash) throw new DuplicateTeacherError(`A teacher named "${clash.name}" already exists.`);
   const t: Teacher = { id: `t-${Date.now().toString(36)}`, name: input.name, department: input.department };
   memoryTeachers.push(t);
   return { ...t, homeBlock: input.homeBlock, avatar: input.avatar, calledOut: null };
@@ -500,4 +514,59 @@ export async function deleteSubject(id: string): Promise<void> {
   }
   const index = memorySubjects.findIndex((s) => s.id === id);
   if (index >= 0) memorySubjects.splice(index, 1);
+}
+
+/* ------------------------------- Agent supervision --------------------------- */
+
+/** Honest reliability numbers computed from the audit trail (never estimated). */
+export async function getAgentStats(): Promise<AgentStats> {
+  type Row = { actorName: string; actorType: string; executed: number; failed: number; rejected: number; proposed: number };
+  const byActorMap = new Map<string, Row>();
+  const bump = (actorName: string, actorType: string, status: string) => {
+    const key = `${actorType}|${actorName}`;
+    const row = byActorMap.get(key) ?? { actorName, actorType, executed: 0, failed: 0, rejected: 0, proposed: 0 };
+    if (status === "EXECUTED") row.executed++;
+    else if (status === "FAILED") row.failed++;
+    else if (status === "REJECTED") row.rejected++;
+    else row.proposed++;
+    byActorMap.set(key, row);
+  };
+
+  if (getStorageBackend() === "postgres") {
+    const grouped = await prisma.auditLog.groupBy({ by: ["actorName", "actorType", "status"], _count: { _all: true } });
+    for (const g of grouped) {
+      for (let i = 0; i < g._count._all; i++) bump(g.actorName, g.actorType, g.status);
+    }
+  } else {
+    for (const entry of memoryAudit) bump(entry.actorName, entry.actorType, entry.status);
+  }
+
+  const rate = (executed: number, failed: number) =>
+    executed + failed > 0 ? Math.round((executed / (executed + failed)) * 1000) / 10 : null;
+
+  const agentRows = [...byActorMap.values()].filter((r) => r.actorType === "AGENT");
+  const totals = agentRows.reduce(
+    (acc, r) => ({
+      executed: acc.executed + r.executed,
+      failed: acc.failed + r.failed,
+      rejected: acc.rejected + r.rejected,
+      proposed: acc.proposed + r.proposed,
+    }),
+    { executed: 0, failed: 0, rejected: 0, proposed: 0 }
+  );
+
+  return {
+    totals: { ...totals, successRate: rate(totals.executed, totals.failed) },
+    byActor: agentRows
+      .map((r) => ({
+        actorName: r.actorName,
+        actorType: "AGENT" as const,
+        executed: r.executed,
+        failed: r.failed,
+        rejected: r.rejected,
+        proposed: r.proposed,
+        successRate: rate(r.executed, r.failed),
+      }))
+      .sort((a, b) => b.executed + b.failed - (a.executed + a.failed)),
+  };
 }

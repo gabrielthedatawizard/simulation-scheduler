@@ -16,7 +16,7 @@ const SERVER_TOOL_NAMES = new Set(['propose_change', 'run_read_tool'])
 const serverTools = {
     propose_change: tool({
         description:
-            'Propose a data change for human approval. CREATE_EVENT needs an event object (kind teaching|exam|meeting|other, title, subject, teacherId, roomId, classGroupId, start and end as ISO datetimes). CREATE_TEACHER needs a teacher object (name, department, optional homeBlock). DELETE_EVENT needs an eventId. The proposal is recorded as PROPOSED and executes only when a person approves it in the Cion panel. Use this for every request to register, add, create, schedule, or delete records. Never hunt through UI forms for data changes.',
+            'Propose a data change for human approval. CREATE_EVENT needs an event object (kind teaching|exam|meeting|other, title, subject, teacherId, roomId, classGroupId, start and end as ISO datetimes). CREATE_TEACHER needs a teacher object (name, department, optional homeBlock). DELETE_EVENT needs an eventId. DELETE_TEACHER needs a teacherId. The proposal is recorded as PROPOSED and executes only when a person approves it in the Cion panel. Use this for every request to register, add, create, schedule, rename, or delete records. Never hunt through UI forms for these.',
         inputSchema: agentActionSchema,
         execute: async (input) => {
             const activity = await proposeAction(input)
@@ -28,8 +28,8 @@ const serverTools = {
         },
     }),
     run_read_tool: tool({
-        description: 'Run a read-only check: summarize-today gives counts, exams, and problems. find-clashes scans for double-booked teachers, rooms, and classes.',
-        inputSchema: z.object({ tool: z.enum(['summarize-today', 'find-clashes']) }),
+        description: 'Run a read-only check: summarize-today gives counts, exams, and problems. find-clashes scans for double-booked teachers, rooms, and classes. find-duplicates scans the catalog for repeated teacher, room, class, or subject names.',
+        inputSchema: z.object({ tool: z.enum(['summarize-today', 'find-clashes', 'find-duplicates']) }),
         execute: async ({ tool: toolName }) => {
             const { result } = await runToolAudited(toolName)
             return { text: result.text }
@@ -62,7 +62,9 @@ const system = `You operate the live dashboard the person is looking at, through
 - For questions about today or clashes, use run_read_tool.
 - Always finish with a short reply that states the outcome. If a step fails, say plainly what did not happen, that no changes were made, and offer the reliable alternative (a suggestion chip, the read-only checks, a proposal, or the Manage page). Never end on a tool call without telling the person the result.
 - Never invent reasons. Do not claim a view is disabled, unavailable, or broken unless a tool result proves it. If you cannot find or confirm something on the page, say you could not confirm it from the page and point to the Manage page for the underlying records.
-- Registered teachers are listed on the board in By teacher view even before they have lessons (their row is simply empty, showing 0.0 h). A new teacher having no lessons yet is normal and is not a view problem. If the person asks about a specific teacher, look for that exact name first. If the name is not in what you can see, say you cannot confirm them from the page and point to Manage > Teachers for the roster. Never invent a disabled or unavailable view.`
+- Registered teachers are listed on the board in By teacher view even before they have lessons (their row is simply empty, showing 0.0 h). A new teacher having no lessons yet is normal and is not a view problem. If the person asks about a specific teacher, look for that exact name first. If the name is not in what you can see, say you cannot confirm them from the page and point to Manage > Teachers for the roster. Never invent a disabled or unavailable view.
+- For duplicate cleanup: run find-duplicates first, report exactly what it found, then propose_delete_teacher for the extra copies (keep the earliest registration). Deleting a teacher never happens without approval, and if the teacher has lessons the execution will fail safely and say so. Never tell the person to go to Manage to delete when a proposal can do it after approval.
+- Never claim a change happened unless its tool result or an approval outcome proves it. If execution failed, say it failed and why, from the result text.`
 
 // The browser speaks in content blocks (text, tool_use, tool_result); these translate to and from the
 // AI SDK's messages, so the chat hook doesn't depend on which provider runs the model.

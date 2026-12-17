@@ -42,6 +42,22 @@ export interface Catalog {
 
 export type ActorType = "HUMAN" | "AGENT";
 
+export interface AgentActorStats {
+  actorName: string;
+  actorType: ActorType;
+  executed: number;
+  failed: number;
+  rejected: number;
+  proposed: number;
+  /** Executed share of completed (executed + failed) actions, 0 to 100, or null when nothing completed yet. */
+  successRate: number | null;
+}
+
+export interface AgentStats {
+  totals: { executed: number; failed: number; rejected: number; proposed: number; successRate: number | null };
+  byActor: AgentActorStats[];
+}
+
 export type AuditStatusValue = "PROPOSED" | "APPROVED" | "REJECTED" | "EXECUTED" | "FAILED";
 
 /** One row of the activity trail shown in the Cion AI panel. */

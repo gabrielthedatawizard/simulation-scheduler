@@ -124,6 +124,23 @@ Tools: `summarize_today`, `find_clashes`, `list_teachers`, `list_lessons`,
 `list_activity`, `get_proposal`, `propose_lesson`, `propose_teacher`,
 `propose_delete_lesson`.
 
+### Supervision and reliability
+
+Agents are supervised by the audit trail, not by trust:
+
+- `GET /api/agent/stats` computes honest success rates from executed versus
+  failed agent actions, overall and per agent. The Cion panel shows these
+  live under Supervision, including pending counts. Rejections are reported
+  separately and do not inflate or deflate the rate.
+- Duplicate teacher registrations are rejected with 409 (case-insensitive,
+  whitespace-normalized), agent proposals for duplicates carry a warning,
+  and executions that would duplicate fail safely. The `find-duplicates`
+  read tool (chat, MCP, REST tools) scans the catalog on demand.
+- Every approved execution is verified after the fact (event present in the
+  schedule, teacher listed or removed in the catalog) and the verification
+  result is written to the audit entry. `DELETE_TEACHER` proposals follow
+  the same propose, approve, execute, verify lifecycle.
+
 Security notes for this phase: there is no user sign-in yet, so the admin
 pages and the dashboard decide endpoint rely on the deployment being treated as
 coordinator-only. The agent secret gate, human approval, audit trail, and

@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { authenticateAgent, hasScope, type AgentScope, type AuthenticatedAgent } from "@/lib/scheduling/agent-clients";
 import { proposeAction, runToolAudited } from "@/lib/scheduling/agent";
-import { getActivityById, getCatalog, listActivity, listEvents } from "@/lib/scheduling/repository";
+import { getActivityById, getAgentStats, getCatalog, listActivity, listEvents } from "@/lib/scheduling/repository";
 import { eventInputSchema } from "@/lib/scheduling/validation";
 
 /**
@@ -133,6 +133,44 @@ function createMcpServer(agent: AuthenticatedAgent): McpServer {
       return textResult(
         `Proposal recorded. ${activity.summary} Status: PROPOSED. A human must approve it in the Cion panel. Proposal id: ${activity.id}`
       );
+    }
+  );
+
+  server.registerTool(
+    "find_duplicates",
+    { title: "Find duplicates", description: "Scan the catalog for repeated teacher, room, class, or subject names (case-insensitive).", inputSchema: z.object({}) },
+    async () => {
+      const deniedResult = denied(agent, "read");
+      if (deniedResult) return deniedResult;
+      const { result } = await runToolAudited("find-duplicates", agent.name);
+      return textResult(result.text);
+    }
+  );
+
+  server.registerTool(
+    "propose_delete_teacher",
+    {
+      title: "Propose deleting a teacher",
+      description: "Propose deleting a teacher by id, for human approval. Fails safely at execution if the teacher still has scheduled lessons.",
+      inputSchema: z.object({ teacherId: z.string().min(1) }),
+    },
+    async ({ teacherId }) => {
+      const deniedResult = denied(agent, "propose");
+      if (deniedResult) return deniedResult;
+      const activity = await proposeAction({ type: "DELETE_TEACHER", teacherId }, agent.name);
+      return textResult(
+        `Proposal recorded. ${activity.summary} Status: PROPOSED. A human must approve it in the Cion panel. Proposal id: ${activity.id}`
+      );
+    }
+  );
+
+  server.registerTool(
+    "get_agent_stats",
+    { title: "Get agent reliability stats", description: "Honest success and failure counts per agent, computed from the audit trail.", inputSchema: z.object({}) },
+    async () => {
+      const deniedResult = denied(agent, "read");
+      if (deniedResult) return deniedResult;
+      return textResult(JSON.stringify(await getAgentStats(), null, 2));
     }
   );
 

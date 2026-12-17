@@ -8,7 +8,7 @@ import { useAgentChat, type AgentChatEntry } from '@/components/panelo-ui/hooks/
 import { Sheet, SheetContent, SheetTitle } from '@/components/panelo-ui/ui/sheet'
 import { focusRing } from '@/components/panelo-ui/blocks/dashboard-pages/thirteen/data'
 import { cn } from '@/components/panelo-ui/lib/utils'
-import type { AuditEntry } from '@/lib/scheduling/types'
+import type { AgentStats, AuditEntry } from '@/lib/scheduling/types'
 
 /**
  * Cion AI panel.
@@ -74,7 +74,8 @@ function outcomeText(entry: AuditEntry, updated: AuditEntry): string {
         return `Approved. Created "${payload.event.title}" for ${day}. The board has been refreshed.`
     }
     if (payload?.type === 'DELETE_EVENT') return 'Approved. The lesson was removed and the board has been refreshed.'
-    return cleanText(updated.result) ?? 'Done.'
+    const result = cleanText(updated.result)
+    return result ? `Approved. ${result}` : 'Approved. Done.'
 }
 
 export function CionPanel({
@@ -90,6 +91,7 @@ export function CionPanel({
     const [draft, setDraft] = useState('')
     const [localLog, setLocalLog] = useState<AgentChatEntry[]>([])
     const [activity, setActivity] = useState<AuditEntry[]>([])
+    const [stats, setStats] = useState<AgentStats | null>(null)
     const [toolText, setToolText] = useState<string | null>(null)
     const [toolBusy, setToolBusy] = useState(false)
     const [decidingId, setDecidingId] = useState<string | null>(null)
@@ -102,6 +104,11 @@ export function CionPanel({
             if (!res.ok) return
             const data = await res.json()
             if (Array.isArray(data.activity)) setActivity(data.activity)
+            const statsRes = await fetch('/api/agent/stats')
+            if (statsRes.ok) {
+                const statsData = await statsRes.json()
+                if (statsData.stats) setStats(statsData.stats as AgentStats)
+            }
         } catch {
             // Feed stays stale until the next poll.
         }
@@ -345,6 +352,52 @@ export function CionPanel({
                             </button>
                         </div>
                         {toolText ? <p className="mt-2.5 text-[12.5px] leading-5 text-muted-foreground">{toolText}</p> : null}
+                    </section>
+
+                    <section aria-label="Agent supervision" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">
+                        <p className="font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">Supervision</p>
+                        {stats ? (
+                            <>
+                                <div className="mt-2.5 grid grid-cols-4 gap-2">
+                                    <div className="rounded-[9px] bg-(--board) px-2.5 py-2 ring-1 ring-(--line)">
+                                        <p className="font-mono text-[9.5px] tracking-[0.05em] text-muted-foreground uppercase">Success</p>
+                                        <p className="mt-0.5 text-[16px] leading-5 font-semibold tabular-nums">{stats.totals.successRate === null ? 'n/a' : `${stats.totals.successRate}%`}</p>
+                                    </div>
+                                    <div className="rounded-[9px] bg-(--board) px-2.5 py-2 ring-1 ring-(--line)">
+                                        <p className="font-mono text-[9.5px] tracking-[0.05em] text-muted-foreground uppercase">Executed</p>
+                                        <p className="mt-0.5 text-[16px] leading-5 font-semibold tabular-nums">{stats.totals.executed}</p>
+                                    </div>
+                                    <div className="rounded-[9px] bg-(--board) px-2.5 py-2 ring-1 ring-(--line)">
+                                        <p className="font-mono text-[9.5px] tracking-[0.05em] text-muted-foreground uppercase">Failed</p>
+                                        <p className="mt-0.5 text-[16px] leading-5 font-semibold tabular-nums">{stats.totals.failed}</p>
+                                    </div>
+                                    <div className="rounded-[9px] bg-(--board) px-2.5 py-2 ring-1 ring-(--line)">
+                                        <p className="font-mono text-[9.5px] tracking-[0.05em] text-muted-foreground uppercase">Pending</p>
+                                        <p className="mt-0.5 text-[16px] leading-5 font-semibold tabular-nums">{stats.totals.proposed}</p>
+                                    </div>
+                                </div>
+                                <div className="mt-3 flex flex-col gap-2">
+                                    {stats.byActor.map((actor) => (
+                                        <div key={`${actor.actorType}-${actor.actorName}`}>
+                                            <div className="flex items-baseline justify-between gap-2 text-[12px]">
+                                                <span className="truncate font-medium">{actor.actorName}</span>
+                                                <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                                    {actor.successRate === null ? 'no completed actions yet' : `${actor.executed} ok · ${actor.failed} failed · ${actor.successRate}%`}
+                                                </span>
+                                            </div>
+                                            <div aria-hidden className="mt-1 h-1 overflow-hidden rounded-full bg-(--well)">
+                                                <div className="h-full rounded-full bg-foreground/70" style={{ width: `${actor.successRate ?? 0}%` }} />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <p className="mt-2.5 text-[11.5px] leading-4 text-muted-foreground">
+                                    Rates count executed against failed agent actions in the audit trail. Rejected proposals are shown in the trail but do not lower the success rate.
+                                </p>
+                            </>
+                        ) : (
+                            <p className="mt-2 text-[12.5px] text-muted-foreground">Loading supervision numbers…</p>
+                        )}
                     </section>
 
                     <section aria-label="Agent activity" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">

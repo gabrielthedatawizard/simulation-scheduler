@@ -20,6 +20,7 @@ export function GET() {
         activity: "GET /api/agent/activity?limit=30",
         decide: "POST /api/agent/activity/:id/decide",
         tools: "POST /api/agent/tools",
+        stats: "GET /api/agent/stats",
       },
       browserBridge: {
         description:
@@ -45,9 +46,12 @@ export function GET() {
       { name: "list_lessons", scope: "read" },
       { name: "list_activity", scope: "read" },
       { name: "get_proposal", scope: "read" },
+      { name: "find_duplicates", scope: "read" },
+      { name: "get_agent_stats", scope: "read" },
       { name: "propose_lesson", scope: "propose" },
       { name: "propose_teacher", scope: "propose" },
       { name: "propose_delete_lesson", scope: "propose" },
+      { name: "propose_delete_teacher", scope: "propose" },
     ],
   });
 }

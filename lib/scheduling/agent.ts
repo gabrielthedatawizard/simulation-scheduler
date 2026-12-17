@@ -3,11 +3,15 @@ import {
   createEvent,
   createTeacher,
   deleteEvent,
+  deleteTeacher,
+  DuplicateTeacherError,
   findEventClashes,
   getActivityById,
   getCatalog,
+  InUseError,
   listEvents,
   logActivity,
+  normalizeCatalogName,
   updateActivity,
 } from "./repository";
 import { eventInputSchema } from "./validation";
@@ -40,11 +44,12 @@ export const agentActionSchema = z.discriminatedUnion("type", [
       homeBlock: z.string().trim().min(1).max(120).default("Main Block"),
     }),
   }),
+  z.object({ type: z.literal("DELETE_TEACHER"), teacherId: z.string().min(1) }),
 ]);
 
 export type AgentAction = z.infer<typeof agentActionSchema>;
 
-export const agentToolSchema = z.enum(["summarize-today", "find-clashes"]);
+export const agentToolSchema = z.enum(["summarize-today", "find-clashes", "find-duplicates"]);
 export type AgentTool = z.infer<typeof agentToolSchema>;
 
 const fmtTime = (iso: string) =>
@@ -66,6 +71,13 @@ export async function proposeAction(action: AgentAction, actorName: string = AGE
     }
   } else if (action.type === "CREATE_TEACHER") {
     summary = `Register teacher "${action.teacher.name}" for ${action.teacher.department} (${action.teacher.homeBlock})`;
+    const catalog = await getCatalog();
+    const dup = catalog.teachers.find((t) => normalizeCatalogName(t.name) === normalizeCatalogName(action.teacher.name));
+    if (dup) clashNote = ` Warning: a teacher named "${dup.name}" already exists.`;
+  } else if (action.type === "DELETE_TEACHER") {
+    const catalog = await getCatalog();
+    const target = catalog.teachers.find((t) => t.id === action.teacherId);
+    summary = target ? `Delete teacher "${target.name}"` : `Delete teacher ${action.teacherId} (not found in catalog)`;
   } else {
     const events = await listEvents();
     const target = events.find((e) => e.id === action.eventId);
@@ -78,7 +90,7 @@ export async function proposeAction(action: AgentAction, actorName: string = AGE
     actorType: "AGENT",
     actorName,
     action: action.type,
-    entityType: action.type === "CREATE_TEACHER" ? "Teacher" : "ScheduleEvent",
+    entityType: action.type === "CREATE_TEACHER" || action.type === "DELETE_TEACHER" ? "Teacher" : "ScheduleEvent",
     summary: summary + clashNote,
     payload: action,
     status: "PROPOSED",
@@ -131,26 +143,78 @@ export async function decideProposal(
       if (!updated) throw new ProposalError("Activity entry not found.", 404);
       return updated;
     }
+    const verified = (await listEvents()).some((e) => e.id === result.event.id);
     const updated = await updateActivity(id, {
-      status: "EXECUTED",
+      status: verified ? "EXECUTED" : "FAILED",
       decidedBy,
       decidedAt: now,
       entityId: result.event.id,
-      result: `Created "${result.event.title}".`,
+      result: verified
+        ? `Created "${result.event.title}". Verified: present in the schedule.`
+        : `Execution reported success but verification failed: "${result.event.title}" is not in the schedule.`,
     });
     if (!updated) throw new ProposalError("Activity entry not found.", 404);
     return updated;
   }
 
   if (action.type === "CREATE_TEACHER") {
-    const teacher = await createTeacher(action.teacher);
+    try {
+      const teacher = await createTeacher(action.teacher);
+      const verified = (await getCatalog()).teachers.some((t) => t.id === teacher.id);
+      const updated = await updateActivity(id, {
+        status: verified ? "EXECUTED" : "FAILED",
+        decidedBy,
+        decidedAt: now,
+        entityType: "Teacher",
+        entityId: teacher.id,
+        result: verified
+          ? `Registered ${teacher.name} (${teacher.department}). Verified: listed in the catalog.`
+          : `Execution reported success but verification failed: ${teacher.name} is not in the catalog.`,
+      });
+      if (!updated) throw new ProposalError("Activity entry not found.", 404);
+      return updated;
+    } catch (error) {
+      if (error instanceof DuplicateTeacherError) {
+        const updated = await updateActivity(id, {
+          status: "FAILED",
+          decidedBy,
+          decidedAt: now,
+          entityType: "Teacher",
+          result: `Duplicate teacher not created: ${error.message}`,
+        });
+        if (!updated) throw new ProposalError("Activity entry not found.", 404);
+        return updated;
+      }
+      throw error;
+    }
+  }
+
+  if (action.type === "DELETE_TEACHER") {
+    const before = (await getCatalog()).teachers.find((t) => t.id === action.teacherId);
+    try {
+      await deleteTeacher(action.teacherId);
+    } catch (error) {
+      const updated = await updateActivity(id, {
+        status: "FAILED",
+        decidedBy,
+        decidedAt: now,
+        entityType: "Teacher",
+        entityId: action.teacherId,
+        result: error instanceof InUseError ? error.message : "The teacher could not be deleted.",
+      });
+      if (!updated) throw new ProposalError("Activity entry not found.", 404);
+      return updated;
+    }
+    const verified = !(await getCatalog()).teachers.some((t) => t.id === action.teacherId);
     const updated = await updateActivity(id, {
-      status: "EXECUTED",
+      status: verified ? "EXECUTED" : "FAILED",
       decidedBy,
       decidedAt: now,
       entityType: "Teacher",
-      entityId: teacher.id,
-      result: `Registered ${teacher.name} (${teacher.department}).`,
+      entityId: action.teacherId,
+      result: verified
+        ? `Deleted teacher ${before ? `"${before.name}"` : ""}. Verified: no longer in the catalog.`
+        : "Execution reported success but verification failed: the teacher is still in the catalog.",
     });
     if (!updated) throw new ProposalError("Activity entry not found.", 404);
     return updated;
@@ -207,6 +271,39 @@ export async function runTool(tool: AgentTool): Promise<ToolResult> {
     };
   }
 
+  if (tool === "find-duplicates") {
+    const groups: { label: string; names: string[]; ids: string[] }[] = [];
+    const scan = (label: string, items: { id: string; name: string }[]) => {
+      const byKey = new Map<string, { id: string; name: string }[]>();
+      for (const item of items) {
+        const key = normalizeCatalogName(item.name);
+        const list = byKey.get(key) ?? [];
+        list.push(item);
+        byKey.set(key, list);
+      }
+      for (const [key, list] of byKey) {
+        if (list.length > 1) {
+          groups.push({
+            label: `${label} "${key}"`,
+            names: list.map((i) => i.name),
+            ids: list.map((i) => i.id),
+          });
+        }
+      }
+    };
+    scan("Teacher", catalog.teachers);
+    scan("Room", catalog.rooms);
+    scan("Class", catalog.classGroups);
+    scan("Subject", catalog.subjects);
+    const text =
+      groups.length === 0
+        ? "No duplicate catalog names found among teachers, rooms, classes, or subjects."
+        : `${groups.length} duplicate group(s): ${groups
+            .map((g) => `${g.label} x${g.names.length} (ids: ${g.ids.join(", ")})`)
+            .join("; ")}. For teachers, propose deleting the extras beyond the first id listed.`;
+    return { tool, text, data: { duplicateGroups: groups.length, groups } };
+  }
+
   const clashes: string[] = [];
   const sorted = [...events].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   for (let i = 0; i < sorted.length; i++) {
@@ -236,8 +333,14 @@ export async function runToolAudited(
   const activity = await logActivity({
     actorType: "AGENT",
     actorName,
-    action: tool === "summarize-today" ? "RUN_TOOL_SUMMARIZE" : "RUN_TOOL_CLASH_SCAN",
-    summary: tool === "summarize-today" ? "Summarized today's schedule" : "Scanned the schedule for overlaps",
+    action:
+      tool === "summarize-today" ? "RUN_TOOL_SUMMARIZE" : tool === "find-duplicates" ? "RUN_TOOL_DUPLICATE_SCAN" : "RUN_TOOL_CLASH_SCAN",
+    summary:
+      tool === "summarize-today"
+        ? "Summarized today's schedule"
+        : tool === "find-duplicates"
+          ? "Scanned the catalog for duplicates"
+          : "Scanned the schedule for overlaps",
     result: result.text,
     status: "EXECUTED",
   });

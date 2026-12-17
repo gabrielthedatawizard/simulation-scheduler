@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createTeacher } from "@/lib/scheduling/repository";
+import { createTeacher, DuplicateTeacherError } from "@/lib/scheduling/repository";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -15,6 +15,13 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid teacher", issues: parsed.error.issues }, { status: 400 });
   }
-  const teacher = await createTeacher(parsed.data);
-  return NextResponse.json({ teacher }, { status: 201 });
+  try {
+    const teacher = await createTeacher(parsed.data);
+    return NextResponse.json({ teacher }, { status: 201 });
+  } catch (error) {
+    if (error instanceof DuplicateTeacherError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    throw error;
+  }
 }
