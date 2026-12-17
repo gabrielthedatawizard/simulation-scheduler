@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { AdminManager } from "./AdminManager";
+import { listAgentClients } from "@/lib/scheduling/agent-clients";
 import { getCatalog } from "@/lib/scheduling/repository";
 
 export const instant = false;
 
 /** Catalog management: teachers, rooms, classes, subjects, and print links. */
 export default async function AdminPage() {
-  const catalog = await getCatalog();
+  const [catalog, agents] = await Promise.all([getCatalog(), listAgentClients()]);
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -27,7 +28,7 @@ export default async function AdminPage() {
         Demo workspace: no sign-in yet, so treat this page as coordinator-only. Auth arrives in the next phase. Agent activity is tracked separately in the Cion AI panel on the schedule board.
       </p>
       <div className="mt-6">
-        <AdminManager initial={catalog} />
+        <AdminManager initial={catalog} agents={agents} />
       </div>
     </main>
   );

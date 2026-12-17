@@ -54,7 +54,7 @@ function describeCreate(eventTitle: string, subject: string | undefined, start: 
   return `Create "${eventTitle}"${subject ? ` (${subject})` : ""} on ${start.slice(0, 10)} ${fmtTime(start)} to ${fmtTime(end)} UTC`;
 }
 
-export async function proposeAction(action: AgentAction): Promise<AuditEntry> {
+export async function proposeAction(action: AgentAction, actorName: string = AGENT_NAME): Promise<AuditEntry> {
   let summary: string;
   let clashNote = "";
 
@@ -76,7 +76,7 @@ export async function proposeAction(action: AgentAction): Promise<AuditEntry> {
 
   return logActivity({
     actorType: "AGENT",
-    actorName: AGENT_NAME,
+    actorName,
     action: action.type,
     entityType: action.type === "CREATE_TEACHER" ? "Teacher" : "ScheduleEvent",
     summary: summary + clashNote,
@@ -228,11 +228,14 @@ export async function runTool(tool: AgentTool): Promise<ToolResult> {
 }
 
 /** Run a read-only tool and record the run in the audit trail. */
-export async function runToolAudited(tool: AgentTool): Promise<{ result: ToolResult; activity: AuditEntry }> {
+export async function runToolAudited(
+  tool: AgentTool,
+  actorName: string = AGENT_NAME
+): Promise<{ result: ToolResult; activity: AuditEntry }> {
   const result = await runTool(tool);
   const activity = await logActivity({
     actorType: "AGENT",
-    actorName: AGENT_NAME,
+    actorName,
     action: tool === "summarize-today" ? "RUN_TOOL_SUMMARIZE" : "RUN_TOOL_CLASH_SCAN",
     summary: tool === "summarize-today" ? "Summarized today's schedule" : "Scanned the schedule for overlaps",
     result: result.text,

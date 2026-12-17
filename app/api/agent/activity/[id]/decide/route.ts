@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { authenticateAgent, hasScope } from "@/lib/scheduling/agent-clients";
 import { decideProposal, ProposalError } from "@/lib/scheduling/agent";
 
 const schema = z.object({
@@ -18,8 +19,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid decision", issues: parsed.error.issues }, { status: 400 });
   }
+  // Agents may decide only with the approve scope. Dashboard calls (no agent
+  // headers) are the human coordinator path in this demo phase.
+  let decidedBy = parsed.data.decidedBy;
+  if (request.headers.get("x-agent-key") || request.headers.get("x-agent-secret")) {
+    const agent = await authenticateAgent(request);
+    if (!agent) return NextResponse.json({ error: "Agent authentication failed." }, { status: 401 });
+    if (!hasScope(agent, "approve")) {
+      return NextResponse.json({ error: `Agent "${agent.name}" does not have the approve scope.` }, { status: 403 });
+    }
+    decidedBy = agent.name;
+  }
   try {
-    const activity = await decideProposal(id, parsed.data.decision, parsed.data.decidedBy);
+    const activity = await decideProposal(id, parsed.data.decision, decidedBy);
     return NextResponse.json({ activity });
   } catch (error) {
     if (error instanceof ProposalError) {

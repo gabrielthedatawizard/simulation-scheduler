@@ -93,8 +93,39 @@ in the board header):
    run immediately and are logged. Human lesson creations from the board are
    logged too.
 
+### Connecting other agents
+
+Any MCP-capable client can work the board through `POST /api/mcp`
+(stateless streamable HTTP). Discovery is public at
+`GET /api/agent/capabilities`. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "simschedule": {
+      "url": "https://simulation-scheduler.vercel.app/api/mcp",
+      "headers": { "x-agent-key": "PASTE_AGENT_KEY_FROM_MANAGE_AGENTS" }
+    }
+  }
+}
+```
+
+Agent identities are managed in Manage > Agents: each client gets its own
+key (shown once, stored only as a SHA-256 hash) with scopes. `read` allows
+list and summary tools, `propose` allows creating proposals over MCP or
+REST, and `approve` additionally allows deciding proposals by API. Keys can
+be revoked instantly, and every call is attributed to the client name in
+the audit trail. Proposals from any agent still need human approval in the
+Cion panel unless the client holds the approve scope. The legacy shared
+`AGENT_SECRET` still works and maps to the built-in Cion AI identity with
+read and propose scopes.
+
+Tools: `summarize_today`, `find_clashes`, `list_teachers`, `list_lessons`,
+`list_activity`, `get_proposal`, `propose_lesson`, `propose_teacher`,
+`propose_delete_lesson`.
+
 Security notes for this phase: there is no user sign-in yet, so the admin
-pages and the decide endpoint rely on the deployment being treated as
+pages and the dashboard decide endpoint rely on the deployment being treated as
 coordinator-only. The agent secret gate, human approval, audit trail, and
 database constraints are the control layer until auth lands.
 

@@ -125,6 +125,21 @@ model ScheduleEvent {
   @@index([startsAt, endsAt])
 }
 
+/// Registered external agent identity (MCP or REST). Only the SHA-256 hash
+/// of the presented key is stored; the plaintext key is shown once at
+/// creation. Scopes gate what the agent may do: read, propose, approve.
+model AgentClient {
+  id         String    @id @default(cuid())
+  name       String
+  keyHash    String    @unique
+  scopes     String[]
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([revokedAt])
+}
+
 /// Activity trail for human and agent actions.
 /// Agent proposals are recorded as PROPOSED and only execute after a human
 /// approval flips them (see lib/scheduling/agent.ts). Every status change

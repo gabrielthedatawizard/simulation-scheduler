@@ -1,15 +1,17 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import type { AgentClientPublic } from "@/lib/scheduling/agent-clients";
 import type { Catalog } from "@/lib/scheduling/types";
 
-type Tab = "teachers" | "rooms" | "classGroups" | "subjects";
+type Tab = "teachers" | "rooms" | "classGroups" | "subjects" | "agents";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "teachers", label: "Teachers" },
   { id: "rooms", label: "Rooms" },
   { id: "classGroups", label: "Classes" },
   { id: "subjects", label: "Subjects" },
+  { id: "agents", label: "Agents" },
 ];
 
 const inputCls =
@@ -18,9 +20,13 @@ const labelCls = "text-[13px] font-medium";
 const primaryBtn =
   "h-9 cursor-pointer rounded-md bg-foreground px-4 text-sm font-medium text-background hover:bg-foreground/90 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none";
 
-export function AdminManager({ initial }: { initial: Catalog }) {
+export function AdminManager({ initial, agents }: { initial: Catalog; agents: AgentClientPublic[] }) {
   const [tab, setTab] = useState<Tab>("teachers");
   const [catalog, setCatalog] = useState<Catalog>(initial);
+  const [clients, setClients] = useState<AgentClientPublic[]>(agents);
+  const [agentName, setAgentName] = useState("");
+  const [agentScopes, setAgentScopes] = useState<{ read: boolean; propose: boolean; approve: boolean }>({ read: true, propose: true, approve: false });
+  const [createdKey, setCreatedKey] = useState<{ name: string; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -123,6 +129,23 @@ export function AdminManager({ initial }: { initial: Catalog }) {
   const deleteClass = async (id: string) => { if (await remove(`/api/catalog/class-groups/${id}`)) setCatalog((c) => ({ ...c, classGroups: c.classGroups.filter((g) => g.id !== id) })); };
   const deleteSubject = async (id: string) => { if (await remove(`/api/catalog/subjects/${id}`)) setCatalog((c) => ({ ...c, subjects: c.subjects.filter((s) => s.id !== id) })); };
 
+  const submitAgent = async (e: FormEvent) => {
+    e.preventDefault();
+    const scopes = (Object.keys(agentScopes) as Array<keyof typeof agentScopes>).filter((k) => agentScopes[k]);
+    const data = await post("/api/catalog/agent-clients", { name: agentName, scopes });
+    if (data?.client && data?.key) {
+      setClients((list) => [data.client, ...list]);
+      setCreatedKey({ name: data.client.name, key: data.key });
+      setAgentName("");
+    }
+  };
+
+  const revokeAgent = async (id: string) => {
+    if (await remove(`/api/catalog/agent-clients/${id}`)) {
+      setClients((list) => list.map((c) => (c.id === id ? { ...c, revokedAt: new Date().toISOString() } : c)));
+    }
+  };
+
   const rowBtn = "h-8 cursor-pointer rounded-md px-2.5 text-[12.5px] font-medium ring-1 ring-border hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
   const deleteBtn = "h-8 cursor-pointer rounded-md px-2.5 text-[12.5px] font-medium text-destructive ring-1 ring-destructive/40 hover:bg-destructive/10 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
@@ -211,6 +234,48 @@ export function AdminManager({ initial }: { initial: Catalog }) {
                 <button type="button" disabled={busy} onClick={() => void deleteClass(group.id)} className={deleteBtn}>Delete</button>
               </li>
             ))}
+          </ul>
+        </section>
+      )}
+
+      {tab === "agents" && (
+        <section aria-label="Agent clients" className="mt-5">
+          <p className="max-w-2xl text-[13px] leading-5 text-muted-foreground">
+            Other agents (MCP clients, scripts, browser agents) connect with their own key and scopes. Read runs checks and lists. Propose creates changes that stay pending until you approve them in the Cion panel. Approve also lets that agent approve proposals, so grant it sparingly. Keys are shown once at creation; only hashes are stored.
+          </p>
+          {createdKey ? (
+            <div role="alert" className="mt-4 rounded-md bg-amber-100 px-3 py-2.5 text-amber-950 ring-1 ring-amber-300">
+              <p className="text-[13px] font-medium">Key for {createdKey.name}. Copy it now, it will not be shown again.</p>
+              <p className="mt-1 font-mono text-[12px] break-all">{createdKey.key}</p>
+              <button type="button" onClick={() => setCreatedKey(null)} className="mt-2 h-7 cursor-pointer rounded-md px-2.5 text-[12px] font-medium ring-1 ring-amber-400 hover:bg-amber-200">Done</button>
+            </div>
+          ) : null}
+          <form onSubmit={submitAgent} className="mt-4 grid gap-3 rounded-[12px] border border-border p-4 sm:grid-cols-4">
+            <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="a-name">Agent name</label><input id="a-name" required value={agentName} onChange={(e) => setAgentName(e.target.value)} className={inputCls} placeholder="e.g. School Assistant (MCP)" /></div>
+            <fieldset className="flex flex-col gap-1.5 sm:col-span-2">
+              <legend className={labelCls}>Scopes</legend>
+              <div className="flex flex-wrap gap-4 pt-1.5">
+                {(["read", "propose", "approve"] as const).map((scope) => (
+                  <label key={scope} className="flex cursor-pointer items-center gap-1.5 text-[13px]">
+                    <input type="checkbox" checked={agentScopes[scope]} onChange={(e) => setAgentScopes((s) => ({ ...s, [scope]: e.target.checked }))} className="size-4 accent-foreground" />
+                    {scope}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="flex items-end"><button type="submit" disabled={busy} className={primaryBtn}>Create agent key</button></div>
+          </form>
+          <ul className="mt-4 divide-y divide-border rounded-[12px] border border-border">
+            {clients.map((client) => (
+              <li key={client.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] font-medium">{client.name} {client.revokedAt ? <span className="ms-1 rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold text-destructive uppercase">Revoked</span> : null}</p>
+                  <p className="text-[12.5px] text-muted-foreground">Scopes: {client.scopes.join(", ") || "none"} · Created {new Date(client.createdAt).toLocaleDateString("en-GB")} · Last used {client.lastUsedAt ? new Date(client.lastUsedAt).toLocaleString("en-GB") : "never"}</p>
+                </div>
+                {!client.revokedAt ? <button type="button" disabled={busy} onClick={() => void revokeAgent(client.id)} className={deleteBtn}>Revoke</button> : null}
+              </li>
+            ))}
+            {clients.length === 0 ? <li className="px-4 py-3 text-[13px] text-muted-foreground">No agent clients yet. The built-in Cion AI chat does not need a client key.</li> : null}
           </ul>
         </section>
       )}
