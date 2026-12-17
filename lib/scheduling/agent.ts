@@ -136,7 +136,7 @@ export async function decideProposal(
       decidedBy,
       decidedAt: now,
       entityId: result.event.id,
-      result: `Created event ${result.event.id}.`,
+      result: `Created "${result.event.title}".`,
     });
     if (!updated) throw new ProposalError("Activity entry not found.", 404);
     return updated;
@@ -150,19 +150,22 @@ export async function decideProposal(
       decidedAt: now,
       entityType: "Teacher",
       entityId: teacher.id,
-      result: `Registered teacher ${teacher.id}.`,
+      result: `Registered ${teacher.name} (${teacher.department}).`,
     });
     if (!updated) throw new ProposalError("Activity entry not found.", 404);
     return updated;
   }
 
+  const before = (await listEvents()).find((e) => e.id === action.eventId);
   const deleted = await deleteEvent(action.eventId);
   const updated = await updateActivity(id, {
     status: deleted ? "EXECUTED" : "FAILED",
     decidedBy,
     decidedAt: now,
     entityId: action.eventId,
-    result: deleted ? `Deleted event ${action.eventId}.` : `Event ${action.eventId} no longer exists.`,
+    result: deleted
+      ? `Deleted ${before ? `"${before.title}"` : "the event"}.`
+      : "That event no longer exists.",
   });
   if (!updated) throw new ProposalError("Activity entry not found.", 404);
   return updated;

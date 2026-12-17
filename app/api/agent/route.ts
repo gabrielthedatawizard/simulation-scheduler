@@ -21,10 +21,9 @@ const serverTools = {
         execute: async (input) => {
             const activity = await proposeAction(input)
             return {
-                proposalId: activity.id,
                 status: activity.status,
                 summary: activity.summary,
-                message: 'Proposal recorded and waiting for human approval in the Cion panel activity trail.',
+                message: 'Proposal recorded and waiting for human approval in the Cion panel activity trail. Do not quote any internal ids to the person.',
             }
         },
     }),

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Check, Loader2, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 
 import { useAgentChat, type AgentChatEntry } from '@/components/panelo-ui/hooks/use-agent-chat'
@@ -17,9 +17,12 @@ import type { AuditEntry } from '@/lib/scheduling/types'
  *    agent bridge (snapshot/act/query). Steps that need a person surface
  *    through `confirm` below before anything runs.
  * 2. Data actions: Cion proposes creates/deletes through the secret-gated
- *    API. They sit in the activity feed as PROPOSED until a person approves
- *    them here. Approved actions reload the board with server truth.
+ *    API (or the chat server tool). They sit in the activity feed as PROPOSED
+ *    until a person approves them here. Approved actions refresh the board
+ *    through a `cion:data-changed` window event, no page reload.
  * Read-only tools (summarize, clash scan) run immediately and are logged.
+ * The activity feed polls while the panel is open. The panel width is
+ * resizable by dragging its left edge (or with arrow keys when focused).
  */
 
 const theme = {
@@ -48,6 +51,31 @@ const STATUS_CLS: Record<AuditEntry['status'], string> = {
     FAILED: 'bg-destructive/10 text-destructive ring-destructive/30',
 }
 
+const PANEL_MIN = 320
+const PANEL_MAX = 800
+const PANEL_DEFAULT = 400
+
+/** Hide internal database ids that older audit rows may contain. */
+function cleanText(value?: string): string | undefined {
+    if (!value) return value
+    return value.replace(/\b[a-z0-9]{24,}\b/gi, '').replace(/\s{2,}/g, ' ').replace(/\s([.,])/g, '$1').trim() || undefined
+}
+
+function outcomeText(entry: AuditEntry, updated: AuditEntry): string {
+    if (updated.status === 'FAILED') return `Recorded, but execution failed: ${cleanText(updated.result) ?? 'the change could not be applied.'}`
+    if (updated.status === 'REJECTED') return 'Rejected. Nothing was changed.'
+    const payload = entry.payload as { type?: string; event?: { title?: string; start?: string }; teacher?: { name?: string } } | undefined
+    if (payload?.type === 'CREATE_TEACHER') {
+        return `Approved. ${payload.teacher?.name ?? 'The teacher'} is registered under Manage. The teacher appears on the board once lessons are scheduled.`
+    }
+    if (payload?.type === 'CREATE_EVENT' && payload.event?.start) {
+        const day = new Date(payload.event.start).toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+        return `Approved. Created "${payload.event.title}" for ${day}. The board has been refreshed.`
+    }
+    if (payload?.type === 'DELETE_EVENT') return 'Approved. The lesson was removed and the board has been refreshed.'
+    return cleanText(updated.result) ?? 'Done.'
+}
+
 export function CionPanel({
     open,
     onOpenChange,
@@ -59,11 +87,13 @@ export function CionPanel({
 }) {
     const { entries, busy, send, confirm } = useAgentChat()
     const [draft, setDraft] = useState('')
-    const [suggestionLog, setSuggestionLog] = useState<AgentChatEntry[]>([])
+    const [localLog, setLocalLog] = useState<AgentChatEntry[]>([])
     const [activity, setActivity] = useState<AuditEntry[]>([])
     const [toolText, setToolText] = useState<string | null>(null)
     const [toolBusy, setToolBusy] = useState(false)
     const [decidingId, setDecidingId] = useState<string | null>(null)
+    const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT)
+    const prevBusy = useRef(false)
 
     const refreshActivity = useCallback(async () => {
         try {
@@ -72,13 +102,48 @@ export function CionPanel({
             const data = await res.json()
             if (Array.isArray(data.activity)) setActivity(data.activity)
         } catch {
-            // Feed stays stale until the next refresh.
+            // Feed stays stale until the next poll.
         }
     }, [])
 
+    // Live feed while the panel is open.
     useEffect(() => {
-        if (open) void refreshActivity()
+        if (!open) return
+        void refreshActivity()
+        const timer = window.setInterval(() => void refreshActivity(), 5000)
+        return () => window.clearInterval(timer)
     }, [open, refreshActivity])
+
+    // Refresh as soon as a chat run finishes.
+    useEffect(() => {
+        if (prevBusy.current && !busy) void refreshActivity()
+        prevBusy.current = busy
+    }, [busy, refreshActivity])
+
+    const clampWidth = (w: number) => Math.min(PANEL_MAX, Math.max(PANEL_MIN, Math.round(w)))
+
+    const onResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startWidth = panelWidth
+        const onMove = (move: PointerEvent) => setPanelWidth(clampWidth(startWidth + (startX - move.clientX)))
+        const onUp = () => {
+            window.removeEventListener('pointermove', onMove)
+            window.removeEventListener('pointerup', onUp)
+        }
+        window.addEventListener('pointermove', onMove)
+        window.addEventListener('pointerup', onUp)
+    }
+
+    const onResizeKey = (e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.key === 'ArrowLeft') {
+            e.preventDefault()
+            setPanelWidth((w) => clampWidth(w + 16))
+        } else if (e.key === 'ArrowRight') {
+            e.preventDefault()
+            setPanelWidth((w) => clampWidth(w - 16))
+        }
+    }
 
     const submitChat = (e: FormEvent) => {
         e.preventDefault()
@@ -106,41 +171,60 @@ export function CionPanel({
         }
     }
 
-    const decide = async (id: string, decision: 'approve' | 'reject') => {
-        setDecidingId(id)
+    const decide = async (entry: AuditEntry, decision: 'approve' | 'reject') => {
+        setDecidingId(entry.id)
         try {
-            const res = await fetch(`/api/agent/activity/${id}/decide`, {
+            const res = await fetch(`/api/agent/activity/${entry.id}/decide`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ decision, decidedBy: 'Coordinator (dashboard)' }),
             })
             const data = await res.json().catch(() => ({}))
             if (!res.ok) {
-                setToolText(data.error ?? 'The decision could not be recorded.')
+                setLocalLog((all) => [...all, { role: 'assistant', text: data.error ?? 'The decision could not be recorded.', error: true }])
                 return
             }
-            if (decision === 'approve') {
-                // Server state changed: reload so the board shows database truth.
-                window.location.reload()
-                return
+            const updated = data.activity as AuditEntry
+            if (decision === 'approve' && updated.status === 'EXECUTED') {
+                window.dispatchEvent(new CustomEvent('cion:data-changed'))
             }
+            setLocalLog((all) => [...all, { role: 'assistant', text: outcomeText(entry, updated) }])
             await refreshActivity()
         } catch {
-            setToolText('The decision could not be recorded.')
+            setLocalLog((all) => [...all, { role: 'assistant', text: 'The decision could not be recorded. Try again.', error: true }])
         } finally {
             setDecidingId(null)
         }
     }
 
+    const pending = activity.filter((a) => a.status === 'PROPOSED')
+    const trail = activity.filter((a) => a.status !== 'PROPOSED')
+
     return (
-        <Sheet side="right" open={open} onOpenChange={onOpenChange}>
-            <SheetContent className="w-[400px] max-w-[94vw] overflow-y-auto bg-(--page) p-4 text-foreground" style={theme}>
+        <Sheet open={open} onOpenChange={onOpenChange}>
+            <SheetContent className="relative max-w-[94vw] overflow-y-auto bg-(--page) p-4 text-foreground" style={{ ...theme, width: panelWidth }}>
+                <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize Cion panel"
+                    title="Drag to resize. Double-click resets."
+                    tabIndex={0}
+                    onPointerDown={onResizeStart}
+                    onKeyDown={onResizeKey}
+                    onDoubleClick={() => setPanelWidth(PANEL_DEFAULT)}
+                    className="absolute inset-y-0 left-0 z-10 w-2.5 cursor-col-resize touch-none outline-none focus-visible:bg-foreground/10"
+                />
                 <SheetTitle className="flex items-center gap-2 text-[15px] font-semibold">
                     <span className="grid size-8 place-items-center rounded-[9px] bg-foreground text-background">
                         <Sparkles className="size-4" aria-hidden />
                     </span>
                     Cion AI
-                    <span className="ms-auto rounded-full bg-tone-green-bg px-2.5 py-1 text-[11px] font-medium text-tone-green-fg ring-1 ring-tone-green-border">Agent bridge on</span>
+                    <span className="ms-auto flex items-center gap-1.5 rounded-full bg-tone-green-bg px-2.5 py-1 text-[11px] font-medium text-tone-green-fg ring-1 ring-tone-green-border">
+                        <span aria-hidden className="relative size-1.5 rounded-full bg-tone-green-solid">
+                            <span className="absolute inset-0 animate-ping rounded-full bg-tone-green-solid/60 motion-reduce:hidden" />
+                        </span>
+                        Agent bridge on
+                    </span>
                 </SheetTitle>
                 <p className="mt-1.5 text-[12.5px] leading-5 text-muted-foreground">
                     Cion operates this dashboard through its real controls and proposes data changes through the API. Proposals do nothing until you approve them below.
@@ -170,7 +254,7 @@ export function CionPanel({
                                     disabled={busy}
                                     onClick={() => {
                                         onUiAction?.(s.action)
-                                        setSuggestionLog((all) => [
+                                        setLocalLog((all) => [
                                             ...all,
                                             { role: 'user', text: s.prompt },
                                             { role: 'step', text: `Pressed ${s.label}`, ok: true },
@@ -184,11 +268,11 @@ export function CionPanel({
                         </div>
 
                         <div className="mt-3 flex max-h-[220px] flex-col gap-2 overflow-y-auto" aria-live="polite">
-                            {entries.length === 0 && suggestionLog.length === 0 ? (
+                            {entries.length === 0 && localLog.length === 0 ? (
                                 <p className="text-[12.5px] text-muted-foreground">Ask Cion to work the board, or tap a suggestion above. Suggestions run without a model. Free-form chat needs a Groq key (see README).</p>
                             ) : (
                                 <>
-                                    {suggestionLog.map((entry, i) => (
+                                    {localLog.map((entry, i) => (
                                         <ChatLine key={`s-${i}`} entry={entry} />
                                     ))}
                                     {entries.map((entry, i) => (
@@ -218,6 +302,35 @@ export function CionPanel({
                                 <Send className="size-4" aria-hidden />
                             </button>
                         </form>
+
+                        {pending.length > 0 ? (
+                            <div className="mt-3 border-t border-(--line) pt-3">
+                                <p className="font-mono text-[10.5px] tracking-[0.06em] text-tone-orange-fg uppercase">Approval needed</p>
+                                <div className="mt-2 flex flex-col gap-2">
+                                    {pending.map((entry) => (
+                                        <div key={entry.id} className="rounded-[10px] bg-tone-orange-bg/60 px-3 py-2.5 ring-1 ring-tone-orange-border">
+                                            <p className="text-[12.5px] leading-5">{cleanText(entry.summary)}</p>
+                                            <div className="mt-2 flex justify-end gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled={decidingId === entry.id}
+                                                    onClick={() => void decide(entry, 'reject')}
+                                                    className={cn('h-7 cursor-pointer rounded-[7px] px-2.5 text-[12px] font-medium text-muted-foreground hover:text-foreground disabled:opacity-40', focusRing)}>
+                                                    Reject
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={decidingId === entry.id}
+                                                    onClick={() => void decide(entry, 'approve')}
+                                                    className={cn('h-7 cursor-pointer rounded-[7px] bg-foreground px-2.5 text-[12px] font-medium text-background hover:bg-foreground/90 disabled:opacity-40', focusRing)}>
+                                                    Approve
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : null}
                     </section>
 
                     <section aria-label="Cion read-only tools" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">
@@ -241,10 +354,10 @@ export function CionPanel({
                             </button>
                         </div>
                         <div className="mt-2.5 flex flex-col gap-2.5">
-                            {activity.length === 0 ? (
+                            {trail.length === 0 ? (
                                 <p className="text-[12.5px] text-muted-foreground">No recorded activity yet. Runs and proposals appear here.</p>
                             ) : (
-                                activity.map((entry) => (
+                                trail.map((entry) => (
                                     <div key={entry.id} className="rounded-[10px] bg-(--board) px-3 py-2.5 ring-1 ring-(--line)">
                                         <div className="flex items-center gap-2">
                                             <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-[0.04em] uppercase ring-1', entry.actorType === 'AGENT' ? 'bg-tone-violet-bg text-tone-violet-fg ring-tone-violet-border' : 'bg-card text-muted-foreground ring-(--line)')}>
@@ -253,26 +366,8 @@ export function CionPanel({
                                             <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-[0.04em] uppercase ring-1', STATUS_CLS[entry.status])}>{entry.status}</span>
                                             <span className="ms-auto font-mono text-[10px] text-muted-foreground">{new Date(entry.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
                                         </div>
-                                        <p className="mt-1.5 text-[12.5px] leading-5">{entry.summary}</p>
-                                        {entry.result ? <p className="mt-1 text-[12px] leading-4 text-muted-foreground">{entry.result}</p> : null}
-                                        {entry.status === 'PROPOSED' ? (
-                                            <div className="mt-2 flex justify-end gap-2">
-                                                <button
-                                                    type="button"
-                                                    disabled={decidingId === entry.id}
-                                                    onClick={() => void decide(entry.id, 'reject')}
-                                                    className={cn('h-7 cursor-pointer rounded-[7px] px-2.5 text-[12px] font-medium text-muted-foreground hover:text-foreground disabled:opacity-40', focusRing)}>
-                                                    Reject
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={decidingId === entry.id}
-                                                    onClick={() => void decide(entry.id, 'approve')}
-                                                    className={cn('h-7 cursor-pointer rounded-[7px] bg-foreground px-2.5 text-[12px] font-medium text-background hover:bg-foreground/90 disabled:opacity-40', focusRing)}>
-                                                    Approve
-                                                </button>
-                                            </div>
-                                        ) : null}
+                                        <p className="mt-1.5 text-[12.5px] leading-5">{cleanText(entry.summary)}</p>
+                                        {cleanText(entry.result) ? <p className="mt-1 text-[12px] leading-4 text-muted-foreground">{cleanText(entry.result)}</p> : null}
                                     </div>
                                 ))
                             )}

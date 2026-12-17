@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, Inbox, MapPin, PanelLeft, Plus, Sparkles } from 'lucide-react'
 
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/panelo-ui/ui/dialog'
@@ -150,27 +150,32 @@ export default function SchedulePage() {
     }, [flash])
 
     // Load the persisted timetable (Postgres via the API). Falls back to the static demo set.
-    useEffect(() => {
-        let cancelled = false
-        ;(async () => {
-            try {
-                const [catRes, evRes] = await Promise.all([fetch('/api/catalog'), fetch('/api/events')])
-                if (!catRes.ok || !evRes.ok) return
-                const [cat, ev] = await Promise.all([catRes.json(), evRes.json()])
-                if (cancelled || !Array.isArray(ev.events) || ev.events.length === 0) return
-                setCatalogRooms(cat.rooms ?? [])
-                setCatalogClasses(cat.classGroups ?? [])
-                if (Array.isArray(cat.teachers) && cat.teachers.length > 0) setBoardTeachers(cat.teachers.map(mapCatalogTeacher))
-                setBoardSeed(mapApiEvents(ev.events as ScheduleEvent[], cat))
-                setBlocks((prev) => [...new Set([...prev, ...(cat.rooms ?? []).map((r: Room) => r.block)])])
-            } catch {
-                // Static demo data remains in place.
-            }
-        })()
-        return () => {
-            cancelled = true
+    const loadBoardData = useCallback(async () => {
+        try {
+            const [catRes, evRes] = await Promise.all([fetch('/api/catalog'), fetch('/api/events')])
+            if (!catRes.ok || !evRes.ok) return
+            const [cat, ev] = await Promise.all([catRes.json(), evRes.json()])
+            if (!Array.isArray(ev.events) || ev.events.length === 0) return
+            setCatalogRooms(cat.rooms ?? [])
+            setCatalogClasses(cat.classGroups ?? [])
+            if (Array.isArray(cat.teachers) && cat.teachers.length > 0) setBoardTeachers(cat.teachers.map(mapCatalogTeacher))
+            setBoardSeed(mapApiEvents(ev.events as ScheduleEvent[], cat))
+            setBlocks((prev) => [...new Set([...prev, ...(cat.rooms ?? []).map((r: Room) => r.block)])])
+        } catch {
+            // Static demo data remains in place.
         }
     }, [])
+
+    useEffect(() => {
+        void loadBoardData()
+    }, [loadBoardData])
+
+    // Cion panel dispatches this after an approved change executes.
+    useEffect(() => {
+        const onChanged = () => void loadBoardData()
+        window.addEventListener('cion:data-changed', onChanged)
+        return () => window.removeEventListener('cion:data-changed', onChanged)
+    }, [loadBoardData])
 
     /** Sidebar nav actions: every item does something visible on this board. */
     const handleNav = (label: string) => {
