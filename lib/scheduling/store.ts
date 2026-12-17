@@ -1,4 +1,4 @@
-import type { ClassGroup, Room, ScheduleEvent, Teacher } from "./types";
+import type { AuditEntry, ClassGroup, Room, ScheduleEvent, Subject, Teacher } from "./types";
 
 /**
  * Demo data layer (Phase 1).
@@ -22,6 +22,24 @@ export const rooms: Room[] = [
   { id: "r-main-20", name: "Main Block B20", block: "Main Block", capacity: 35 },
   { id: "r-hall", name: "Main Hall", block: "Main Block", capacity: 300 },
 ];
+
+export const subjects: Subject[] = [
+  { id: "s-maths", name: "Mathematics", code: "MATH" },
+  { id: "s-english", name: "English", code: "ENGL" },
+  { id: "s-biology", name: "Biology", code: "BIOL" },
+  { id: "s-chemistry", name: "Chemistry", code: "CHEM" },
+  { id: "s-physics", name: "Physics", code: "PHYS" },
+  { id: "s-history", name: "History", code: "HIST" },
+  { id: "s-geography", name: "Geography", code: "GEOG" },
+  { id: "s-kiswahili", name: "Kiswahili", code: "KISW" },
+  { id: "s-literature", name: "Literature", code: "LIT" },
+  { id: "s-ict", name: "ICT", code: "ICT" },
+  { id: "s-art", name: "Art & Design", code: "ART" },
+  { id: "s-pe", name: "Physical Education", code: "PE" },
+];
+
+/** In-memory audit trail used only when DATABASE_URL is not configured. */
+export const auditEntries: AuditEntry[] = [];
 
 export const classGroups: ClassGroup[] = [
   { id: "c-form3a", name: "Form 3A", level: "Form 3" },

@@ -26,11 +26,39 @@ export interface ClassGroup {
   level?: string;
 }
 
+export interface Subject {
+  id: string;
+  name: string;
+  code?: string;
+}
+
 /** Full catalog payload served by GET /api/catalog. */
 export interface Catalog {
   teachers: CatalogTeacher[];
   rooms: Room[];
   classGroups: ClassGroup[];
+  subjects: Subject[];
+}
+
+export type ActorType = "HUMAN" | "AGENT";
+
+export type AuditStatusValue = "PROPOSED" | "APPROVED" | "REJECTED" | "EXECUTED" | "FAILED";
+
+/** One row of the activity trail shown in the Cion AI panel. */
+export interface AuditEntry {
+  id: string;
+  actorType: ActorType;
+  actorName: string;
+  action: string;
+  entityType?: string;
+  entityId?: string;
+  summary: string;
+  payload?: unknown;
+  result?: string;
+  status: AuditStatusValue;
+  decidedBy?: string;
+  decidedAt?: string;
+  createdAt: string;
 }
 
 /** Teacher as returned by the catalog API, including board fields. */

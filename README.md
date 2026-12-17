@@ -53,6 +53,11 @@ Next.js API, instead of forcing two languages and two deploys on day one.
 | `GET /api/events?kind=teaching\|exam\|meeting\|other` | List scheduled items |
 | `POST /api/events` | Create a lesson/exam: `409` with clashes if teacher/room/class is busy |
 | `POST /api/scheduling/clash-check` | Dry-run clash detection for a candidate event |
+| `POST /api/agent/proposals` | Cion AI proposes a change (secret header required, human approval pending) |
+| `GET /api/agent/activity` | Human and agent activity trail |
+| `POST /api/agent/activity/:id/decide` | Approve or reject a proposal (executes through normal clash rules) |
+| `POST /api/agent/tools` | Read-only Cion tools: summarize today, scan for clashes |
+| `POST/DELETE /api/catalog/teachers\|rooms\|subjects` | Catalog management used by `/admin` |
 | `GET /api/catalog` | Teachers, rooms and class groups |
 | `POST /api/catalog/class-groups` | Find a class group by name or create it |
 
@@ -63,6 +68,43 @@ database exclusion constraints that block teacher and room double-booking.
 Without `DATABASE_URL` the API falls back to an in-memory demo store, and
 `/api/health` reports which backend is active. The board loads catalog and
 events from the API and falls back to static demo data if the API is empty.
+
+## Cion AI agent
+
+The dashboard is agent-operable in two layers, both recorded in the
+`AuditLog` table (Postgres) and shown in the Cion AI panel (sparkle button
+in the board header):
+
+1. **UI actions (Panelo agent-kit).** The board registers with the Panelo
+   agent bridge (`@panelo/agent-kit`), so an agent session can read the
+   dashboard with `snapshot()` and drive real controls with `act()` and
+   `query()`, the same callbacks a click uses. Steps marked as needing a
+   person surface as an Approve/Decline prompt in the panel. Scripted
+   suggestions work without any model. Free-form chat uses the kit route at
+   `POST /api/agent` and needs a free Groq key (`GROQ_API_KEY`).
+2. **Data actions (server proposals).** Cion proposes creates and deletes
+   through `POST /api/agent/proposals` with the `x-agent-secret` header
+   (`AGENT_SECRET` env var; unset means proposals are disabled). A proposal
+   executes nothing: it is stored as `PROPOSED` with a clash pre-check, and
+   only executes when a person approves it in the panel
+   (`POST /api/agent/activity/:id/decide`). Execution goes through the same
+   repository, clash rules, and database exclusion constraints as manual
+   edits. Read-only tools at `POST /api/agent/tools` (summarize, clash scan)
+   run immediately and are logged. Human lesson creations from the board are
+   logged too.
+
+Security notes for this phase: there is no user sign-in yet, so the admin
+pages and the decide endpoint rely on the deployment being treated as
+coordinator-only. The agent secret gate, human approval, audit trail, and
+database constraints are the control layer until auth lands.
+
+## Printable timetables and management
+
+- `/timetable/class/[id]` and `/timetable/teacher/[id]` render clean,
+  print-ready weekly timetables (print button included). Links live on the
+  Manage page rows.
+- `/admin` manages teachers, rooms, classes, and subjects (add/delete with
+  server validation; deletes that would orphan scheduled lessons return 409).
 
 ## Run locally
 
@@ -90,6 +132,8 @@ npm run dev        # http://localhost:3000
 - [x] Postgres schema (Prisma): schools, terms, teachers, rooms, classes, events
 - [x] Persist events in Postgres (Supabase): migrations, indexes, exclusion constraints, seeded demo week, board wired to the API
 - [ ] Class-group exclusion constraint once the seed timetable is clash-free by class
+- [x] Cion AI agent layer: agent-kit bridge, secret-gated proposals, human approval, audit trail
+- [x] Printable class/teacher timetables and catalog management screens
 - [ ] Auth + roles (admin, teacher, student views)
 - [ ] Python OR-Tools solver service: generate & repair whole timetables
 - [ ] Imports (CSV/Excel class lists), iCal/Google Calendar export, print views

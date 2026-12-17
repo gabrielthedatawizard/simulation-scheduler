@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Bell, ChevronDown, ChevronLeft, ChevronRight, Inbox, MapPin, PanelLeft, Plus } from 'lucide-react'
+import { Bell, ChevronDown, ChevronLeft, ChevronRight, Inbox, MapPin, PanelLeft, Plus, Sparkles } from 'lucide-react'
 
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/panelo-ui/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/panelo-ui/ui/dropdown-menu'
@@ -13,6 +13,7 @@ import { cn } from '@/components/panelo-ui/lib/utils'
 import { Board, type BoardRow, WeekBoard, type WeekRow } from './board'
 import { alerts, AREAS, type Area, caregivers, clockFull, focusRing, NOW, PINNED, STATUS, type Status, TODAY, type Visit, visits as seed } from './data'
 import { NewVisitDialog } from './new-visit'
+import { CionPanel } from '@/components/cion/CionPanel'
 import { mapApiEvents, mapCatalogTeacher } from '@/lib/scheduling/board-mapper'
 import type { ClassGroup, Room, ScheduleEvent } from '@/lib/scheduling/types'
 import { Sidebar } from './sidebar'
@@ -85,6 +86,7 @@ export default function SchedulePage() {
     const [inboxOpen, setInboxOpen] = useState(false)
     const [reportsOpen, setReportsOpen] = useState(false)
     const [settingsOpen, setSettingsOpen] = useState(false)
+    const [cionOpen, setCionOpen] = useState(false)
     const [helpOpen, setHelpOpen] = useState(false)
     const [dark, setDark] = useState(false)
     const [showDrive, setShowDrive] = useState(true)
@@ -210,6 +212,9 @@ export default function SchedulePage() {
                 break
             case 'Reports':
                 setReportsOpen(true)
+                break
+            case 'Manage':
+                window.location.assign('/admin')
                 break
         }
     }
@@ -488,6 +493,14 @@ export default function SchedulePage() {
                                 </ul>
                             </PopoverContent>
                         </Popover>
+                        <button
+                            type="button"
+                            aria-label="Cion AI agent panel"
+                            aria-expanded={cionOpen}
+                            onClick={() => setCionOpen((v) => !v)}
+                            className={cn(control, 'cursor-pointer bg-foreground text-background hover:bg-foreground/90 size-[34px]', focusRing)}>
+                            <Sparkles className="size-4" aria-hidden />
+                        </button>
                     </div>
                 </div>
 
@@ -597,6 +610,30 @@ export default function SchedulePage() {
                     </div>
                 </div>
             </main>
+
+            <CionPanel
+                open={cionOpen}
+                onOpenChange={setCionOpen}
+                onUiAction={(action) => {
+                    if (action === 'next-day') step(1)
+                    else if (action === 'prev-day') step(-1)
+                    else if (action === 'week') {
+                        setView('week')
+                        setSelected(null)
+                    } else if (action === 'day') {
+                        setView('day')
+                        setSelected(null)
+                    } else if (action === 'classes') {
+                        setMode('clients')
+                        setSelected(null)
+                        setShowAll(false)
+                    } else {
+                        setMode('caregivers')
+                        setSelected(null)
+                        setShowAll(false)
+                    }
+                }}
+            />
 
             <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
                 <DialogContent className="sm:max-w-[440px]">

@@ -27,6 +27,19 @@ enum EventStatus {
   AT_RISK
 }
 
+enum ActorType {
+  HUMAN
+  AGENT
+}
+
+enum AuditStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+  EXECUTED
+  FAILED
+}
+
 model School {
   id        String   @id @default(cuid())
   name      String
@@ -110,4 +123,29 @@ model ScheduleEvent {
   @@index([classGroupId, startsAt])
   @@index([subjectId, startsAt])
   @@index([startsAt, endsAt])
+}
+
+/// Activity trail for human and agent actions.
+/// Agent proposals are recorded as PROPOSED and only execute after a human
+/// approval flips them (see lib/scheduling/agent.ts). Every status change
+/// stays on the same row, so the full lifecycle of an action is auditable.
+model AuditLog {
+  id         String      @id @default(cuid())
+  actorType  ActorType
+  actorName  String
+  action     String
+  entityType String?
+  entityId   String?
+  summary    String
+  payload    Json?
+  result     String?
+  status     AuditStatus @default(EXECUTED)
+  decidedBy  String?
+  decidedAt  DateTime?
+  createdAt  DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([actorType, createdAt])
+  @@index([entityType, entityId])
 }

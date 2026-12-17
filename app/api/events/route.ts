@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createEvent, getStorageBackend, listEvents } from "@/lib/scheduling/repository";
+import { createEvent, getStorageBackend, listEvents, logActivity } from "@/lib/scheduling/repository";
 import type { EventKind } from "@/lib/scheduling/types";
 import { eventInputSchema } from "@/lib/scheduling/validation";
 
@@ -26,6 +26,16 @@ export async function POST(request: Request) {
     if ("clashes" in result) {
       return NextResponse.json({ error: "Schedule clash", clashes: result.clashes }, { status: 409 });
     }
+    await logActivity({
+      actorType: "HUMAN",
+      actorName: "Coordinator (dashboard)",
+      action: "CREATE_EVENT",
+      entityType: "ScheduleEvent",
+      entityId: result.event.id,
+      summary: `Created "${result.event.title}" (${result.event.kind}, ${result.event.start.slice(0, 10)}).`,
+      result: `Event ${result.event.id} created.`,
+      status: "EXECUTED",
+    }).catch(() => undefined);
     return NextResponse.json({ event: result.event }, { status: 201 });
   } catch {
     return NextResponse.json(

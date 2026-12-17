@@ -235,3 +235,13 @@
 .hide-drive-links .drive-link {
   display: none;
 }
+
+/* Printable timetable pages: hide interactive chrome when printing. */
+@media print {
+  .print-hide {
+    display: none !important;
+  }
+  .print-table {
+    min-width: 0 !important;
+  }
+}

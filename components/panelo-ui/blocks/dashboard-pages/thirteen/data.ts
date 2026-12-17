@@ -1,4 +1,4 @@
-import { Bell, CalendarDays, ClipboardList, GraduationCap, LayoutGrid, ChartColumn, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react'
+import { Bell, CalendarDays, ClipboardList, GraduationCap, LayoutGrid, ChartColumn, ShieldCheck, SlidersHorizontal, UsersRound, type LucideIcon } from 'lucide-react'
 
 /* -------------------------------------------------------------------------- */
 /*  Demo data for dashboard-pages/thirteen, adapted from Panelo's Home Care   */
@@ -44,6 +44,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
         items: [
             { label: 'Exams', icon: ShieldCheck },
             { label: 'Reports', icon: ChartColumn },
+            { label: 'Manage', icon: SlidersHorizontal },
         ],
     },
 ]

@@ -1,7 +1,26 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { findClashes } from "./clash";
-import { classGroups as memoryClassGroups, events as memoryEvents, rooms as memoryRooms, teachers as memoryTeachers } from "./store";
-import type { Catalog, CatalogTeacher, ClassGroup, Clash, EventKind, Room, ScheduleEvent, Teacher } from "./types";
+import {
+  auditEntries as memoryAudit,
+  classGroups as memoryClassGroups,
+  events as memoryEvents,
+  rooms as memoryRooms,
+  subjects as memorySubjects,
+  teachers as memoryTeachers,
+} from "./store";
+import type {
+  AuditEntry,
+  Catalog,
+  CatalogTeacher,
+  ClassGroup,
+  Clash,
+  EventKind,
+  Room,
+  ScheduleEvent,
+  Subject,
+  Teacher,
+} from "./types";
 import type { EventInput } from "./validation";
 
 export type StorageBackend = "postgres" | "memory-demo";
@@ -150,10 +169,11 @@ async function createEventDb(input: EventInput): Promise<CreateResult> {
 }
 
 async function getCatalogDb(): Promise<Catalog> {
-  const [teachers, rooms, classGroups] = await Promise.all([
+  const [teachers, rooms, classGroups, subjects] = await Promise.all([
     prisma.teacher.findMany({ orderBy: { name: "asc" } }),
     prisma.room.findMany({ orderBy: [{ block: "asc" }, { name: "asc" }] }),
     prisma.classGroup.findMany({ orderBy: { name: "asc" } }),
+    prisma.subject.findMany({ orderBy: { name: "asc" } }),
   ]);
   return {
     teachers: teachers.map((t) => ({
@@ -166,6 +186,7 @@ async function getCatalogDb(): Promise<Catalog> {
     })),
     rooms: rooms.map((r) => ({ id: r.id, name: r.name, block: r.block, capacity: r.capacity ?? undefined })),
     classGroups: classGroups.map((g) => ({ id: g.id, name: g.name, level: g.level ?? undefined })),
+    subjects: subjects.map((s) => ({ id: s.id, name: s.name, code: s.code ?? undefined })),
   };
 }
 
@@ -227,10 +248,256 @@ export async function getCatalog(): Promise<Catalog> {
     teachers: memoryTeachers.map(mapMemoryTeacher),
     rooms: memoryRooms,
     classGroups: memoryClassGroups,
+    subjects: memorySubjects,
   };
 }
 
 export async function findOrCreateClassGroup(name: string): Promise<ClassGroup> {
   if (getStorageBackend() === "postgres") return findOrCreateClassGroupDb(name);
   return findOrCreateClassGroupMemory(name);
+}
+
+/* ------------------------------- Audit trail -------------------------------- */
+
+export type NewAuditEntry = Omit<AuditEntry, "id" | "createdAt">;
+
+function toAuditEntry(row: {
+  id: string;
+  actorType: string;
+  actorName: string;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  summary: string;
+  payload: Prisma.JsonValue;
+  result: string | null;
+  status: string;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  createdAt: Date;
+}): AuditEntry {
+  return {
+    id: row.id,
+    actorType: row.actorType as AuditEntry["actorType"],
+    actorName: row.actorName,
+    action: row.action,
+    entityType: row.entityType ?? undefined,
+    entityId: row.entityId ?? undefined,
+    summary: row.summary,
+    payload: row.payload ?? undefined,
+    result: row.result ?? undefined,
+    status: row.status as AuditEntry["status"],
+    decidedBy: row.decidedBy ?? undefined,
+    decidedAt: row.decidedAt?.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export async function logActivity(data: NewAuditEntry): Promise<AuditEntry> {
+  if (getStorageBackend() === "postgres") {
+    const row = await prisma.auditLog.create({
+      data: {
+        actorType: data.actorType,
+        actorName: data.actorName,
+        action: data.action,
+        entityType: data.entityType,
+        entityId: data.entityId,
+        summary: data.summary,
+        payload: data.payload === undefined ? undefined : (data.payload as Prisma.InputJsonValue),
+        result: data.result,
+        status: data.status,
+      },
+    });
+    return toAuditEntry(row);
+  }
+  const entry: AuditEntry = { ...data, id: `aud-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, createdAt: new Date().toISOString() };
+  memoryAudit.unshift(entry);
+  return entry;
+}
+
+export async function listActivity(limit = 30): Promise<AuditEntry[]> {
+  if (getStorageBackend() === "postgres") {
+    const rows = await prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: Math.min(Math.max(limit, 1), 100) });
+    return rows.map(toAuditEntry);
+  }
+  return [...memoryAudit].slice(0, limit);
+}
+
+export async function getActivityById(id: string): Promise<AuditEntry | null> {
+  if (getStorageBackend() === "postgres") {
+    const row = await prisma.auditLog.findUnique({ where: { id } });
+    return row ? toAuditEntry(row) : null;
+  }
+  return memoryAudit.find((a) => a.id === id) ?? null;
+}
+
+export async function updateActivity(
+  id: string,
+  patch: Partial<Pick<AuditEntry, "status" | "result" | "entityType" | "entityId" | "decidedBy" | "decidedAt">>
+): Promise<AuditEntry | null> {
+  if (getStorageBackend() === "postgres") {
+    try {
+      const row = await prisma.auditLog.update({
+        where: { id },
+        data: {
+          status: patch.status,
+          result: patch.result,
+          entityType: patch.entityType,
+          entityId: patch.entityId,
+          decidedBy: patch.decidedBy,
+          decidedAt: patch.decidedAt ? new Date(patch.decidedAt) : undefined,
+        },
+      });
+      return toAuditEntry(row);
+    } catch {
+      return null;
+    }
+  }
+  const entry = memoryAudit.find((a) => a.id === id);
+  if (!entry) return null;
+  Object.assign(entry, patch);
+  return entry;
+}
+
+/* --------------------------- Events: delete + reads -------------------------- */
+
+export async function deleteEvent(id: string): Promise<boolean> {
+  if (getStorageBackend() === "postgres") {
+    try {
+      await prisma.scheduleEvent.delete({ where: { id } });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  const index = memoryEvents.findIndex((e) => e.id === id);
+  if (index === -1) return false;
+  memoryEvents.splice(index, 1);
+  return true;
+}
+
+export async function getEventsForClass(classGroupId: string): Promise<ScheduleEvent[]> {
+  if (getStorageBackend() === "postgres") {
+    const rows = await prisma.scheduleEvent.findMany({
+      where: { classGroupId },
+      include: eventInclude,
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toApiEvent);
+  }
+  return memoryEvents.filter((e) => e.classGroupId === classGroupId);
+}
+
+export async function getEventsForTeacher(teacherId: string): Promise<ScheduleEvent[]> {
+  if (getStorageBackend() === "postgres") {
+    const rows = await prisma.scheduleEvent.findMany({
+      where: { teacherId },
+      include: eventInclude,
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toApiEvent);
+  }
+  return memoryEvents.filter((e) => e.teacherId === teacherId);
+}
+
+/* ------------------------------ Catalog admin CRUD --------------------------- */
+
+export class InUseError extends Error {}
+
+function rethrowAsInUse(error: unknown, label: string): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+    throw new InUseError(`${label} is used by scheduled lessons and cannot be deleted.`);
+  }
+  throw error;
+}
+
+export async function createTeacher(input: { name: string; department: string; homeBlock: string; avatar?: string }): Promise<CatalogTeacher> {
+  if (getStorageBackend() === "postgres") {
+    const t = await prisma.teacher.create({ data: input });
+    return { id: t.id, name: t.name, department: t.department, homeBlock: t.homeBlock, avatar: t.avatar ?? undefined, calledOut: t.calledOut };
+  }
+  const t: Teacher = { id: `t-${Date.now().toString(36)}`, name: input.name, department: input.department };
+  memoryTeachers.push(t);
+  return { ...t, homeBlock: input.homeBlock, avatar: input.avatar, calledOut: null };
+}
+
+export async function deleteTeacher(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    try {
+      await prisma.teacher.delete({ where: { id } });
+    } catch (error) {
+      rethrowAsInUse(error, "This teacher");
+    }
+    return;
+  }
+  if (memoryEvents.some((e) => e.teacherId === id)) throw new InUseError("This teacher is used by scheduled lessons and cannot be deleted.");
+  const index = memoryTeachers.findIndex((t) => t.id === id);
+  if (index >= 0) memoryTeachers.splice(index, 1);
+}
+
+export async function createRoom(input: { name: string; block: string; capacity?: number }): Promise<Room> {
+  if (getStorageBackend() === "postgres") {
+    const r = await prisma.room.create({ data: input });
+    return { id: r.id, name: r.name, block: r.block, capacity: r.capacity ?? undefined };
+  }
+  const r: Room = { id: `r-${Date.now().toString(36)}`, ...input };
+  memoryRooms.push(r);
+  return r;
+}
+
+export async function deleteRoom(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    try {
+      await prisma.room.delete({ where: { id } });
+    } catch (error) {
+      rethrowAsInUse(error, "This room");
+    }
+    return;
+  }
+  if (memoryEvents.some((e) => e.roomId === id)) throw new InUseError("This room is used by scheduled lessons and cannot be deleted.");
+  const index = memoryRooms.findIndex((r) => r.id === id);
+  if (index >= 0) memoryRooms.splice(index, 1);
+}
+
+export async function createClassGroup(input: { name: string; level?: string }): Promise<ClassGroup> {
+  if (getStorageBackend() === "postgres") {
+    const g = await prisma.classGroup.create({ data: { name: input.name, level: input.level ?? null } });
+    return { id: g.id, name: g.name, level: g.level ?? undefined };
+  }
+  const g: ClassGroup = { id: `c-${Date.now().toString(36)}`, name: input.name, level: input.level };
+  memoryClassGroups.push(g);
+  return g;
+}
+
+export async function deleteClassGroup(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    try {
+      await prisma.classGroup.delete({ where: { id } });
+    } catch (error) {
+      rethrowAsInUse(error, "This class group");
+    }
+    return;
+  }
+  if (memoryEvents.some((e) => e.classGroupId === id)) throw new InUseError("This class group is used by scheduled lessons and cannot be deleted.");
+  const index = memoryClassGroups.findIndex((g) => g.id === id);
+  if (index >= 0) memoryClassGroups.splice(index, 1);
+}
+
+export async function createSubject(input: { name: string; code?: string }): Promise<Subject> {
+  if (getStorageBackend() === "postgres") {
+    const s = await prisma.subject.create({ data: { name: input.name, code: input.code ?? null } });
+    return { id: s.id, name: s.name, code: s.code ?? undefined };
+  }
+  const s: Subject = { id: `s-${Date.now().toString(36)}`, name: input.name, code: input.code };
+  memorySubjects.push(s);
+  return s;
+}
+
+export async function deleteSubject(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    await prisma.subject.delete({ where: { id } }).catch(() => undefined);
+    return;
+  }
+  const index = memorySubjects.findIndex((s) => s.id === id);
+  if (index >= 0) memorySubjects.splice(index, 1);
 }
