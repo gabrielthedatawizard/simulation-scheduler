@@ -12,7 +12,7 @@ import { useMedia } from '@/components/panelo-ui/hooks/use-media'
 import { cn } from '@/components/panelo-ui/lib/utils'
 
 import { Board, type BoardRow, WeekBoard, type WeekRow } from './board'
-import { alerts, AREAS, type Area, caregivers, clockFull, focusRing, NOW, PINNED, STATUS, type Status, TODAY, type Visit, visits as seed } from './data'
+import { alerts, AREAS, type Area, caregivers, clockFull, DAY_END, DAY_START, focusRing, PINNED, STATUS, type Status, type Visit, visits as seed } from './data'
 import { NewVisitDialog } from './new-visit'
 import { CionPanel } from '@/components/cion/CionPanel'
 import { mapApiEvents, mapCatalogTeacher } from '@/lib/scheduling/board-mapper'
@@ -38,11 +38,6 @@ const theme = {
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const BASE = Date.UTC(2026, 9, TODAY.date)
-const dateOf = (offset: number) => {
-    const d = new Date(BASE + offset * 86_400_000)
-    return { weekday: WEEKDAYS[(d.getUTCDay() + 6) % 7], month: MONTHS[d.getUTCMonth()], date: d.getUTCDate(), index: (d.getUTCDay() + 6) % 7 }
-}
 const hash = (text: string) => {
     let h = 2166136261
     for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
@@ -93,6 +88,23 @@ export default function SchedulePage() {
     const [showDrive, setShowDrive] = useState(true)
     const search = useRef<HTMLInputElement>(null)
     const wide = useMedia('(min-width: 1024px)')
+
+    // Real-time clock: today is the viewer's actual today, ticking every 20 seconds.
+    // Starts null so prerender and first client paint agree (Cache Components rule).
+    const [nowDate, setNowDate] = useState<Date | null>(null)
+    useEffect(() => {
+        setNowDate(new Date())
+        const timer = window.setInterval(() => setNowDate(new Date()), 20_000)
+        return () => window.clearInterval(timer)
+    }, [])
+    const TODAY_BASE = nowDate ? Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()) : 0
+    const dateOf = (offsetDays: number) => {
+        const d = new Date(TODAY_BASE + offsetDays * 86_400_000)
+        return { weekday: WEEKDAYS[(d.getUTCDay() + 6) % 7], month: MONTHS[d.getUTCMonth()], date: d.getUTCDate(), index: (d.getUTCDay() + 6) % 7 }
+    }
+    const todayInfo = dateOf(0)
+    const nowMinutes = nowDate ? nowDate.getHours() * 60 + nowDate.getMinutes() : DAY_START
+    const showNowLine = nowDate !== null && nowMinutes >= DAY_START && nowMinutes <= DAY_END
 
     const all = useMemo(() => [...boardSeed, ...added], [boardSeed, added])
 
@@ -160,7 +172,14 @@ export default function SchedulePage() {
             setCatalogRooms(cat.rooms ?? [])
             setCatalogClasses(cat.classGroups ?? [])
             if (Array.isArray(cat.teachers) && cat.teachers.length > 0) setBoardTeachers(cat.teachers.map(mapCatalogTeacher))
-            setBoardSeed(mapApiEvents(ev.events as ScheduleEvent[], cat))
+            const mapped = mapApiEvents(ev.events as ScheduleEvent[], cat)
+            setBoardSeed(mapped)
+            // Drop optimistic copies once the persisted version arrives (e.g. after a Cion approval).
+            setAdded((prev) =>
+                prev.filter(
+                    (a) => !mapped.some((m) => m.caregiver === a.caregiver && m.start === a.start && m.end === a.end && m.clientFull === a.clientFull)
+                )
+            )
             setBlocks((prev) => [...new Set([...prev, ...(cat.rooms ?? []).map((r: Room) => r.block)])])
         } catch {
             // Static demo data remains in place.
@@ -171,11 +190,18 @@ export default function SchedulePage() {
         void loadBoardData()
     }, [loadBoardData])
 
-    // Cion panel dispatches this after an approved change executes.
+    // Cion panel dispatches this after an approved change executes. Also poll
+    // periodically so changes from other sessions and agents appear live.
     useEffect(() => {
         const onChanged = () => void loadBoardData()
         window.addEventListener('cion:data-changed', onChanged)
-        return () => window.removeEventListener('cion:data-changed', onChanged)
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') void loadBoardData()
+        }, 30_000)
+        return () => {
+            window.removeEventListener('cion:data-changed', onChanged)
+            window.clearInterval(timer)
+        }
     }, [loadBoardData])
 
     /** Sidebar nav actions: every item does something visible on this board. */
@@ -243,7 +269,7 @@ export default function SchedulePage() {
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
         const a = document.createElement('a')
         a.href = url
-        a.download = `schedule-${TODAY.month.toLowerCase()}-${TODAY.date}.csv`
+        a.download = `schedule-${todayInfo.month.toLowerCase()}-${todayInfo.date}.csv`
         a.click()
         URL.revokeObjectURL(url)
     }
@@ -364,8 +390,8 @@ export default function SchedulePage() {
                     teacherId: draft.caregiver,
                     roomId: room.id,
                     classGroupId,
-                    start: new Date(BASE + draft.start * 60_000).toISOString(),
-                    end: new Date(BASE + draft.end * 60_000).toISOString(),
+                    start: new Date(TODAY_BASE + draft.start * 60_000).toISOString(),
+                    end: new Date(TODAY_BASE + draft.end * 60_000).toISOString(),
                 }),
             })
             if (res.status === 409) {
@@ -453,7 +479,7 @@ export default function SchedulePage() {
                             <span aria-hidden className="relative size-1.5 rounded-full bg-tone-green-solid">
                                 <span className="absolute inset-0 animate-ping rounded-full bg-tone-green-solid/60 motion-reduce:hidden" />
                             </span>
-                            {TODAY.short}, {TODAY.month} {TODAY.date} · {clockFull(NOW)}
+                            {todayInfo.weekday.slice(0, 3).toUpperCase()}, {todayInfo.month} {todayInfo.date} · {clockFull(nowMinutes)}
                         </span>
                         <Popover open={inboxOpen} onOpenChange={setInboxOpen}>
                             <PopoverTrigger aria-label="Inbox" className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
@@ -580,7 +606,7 @@ export default function SchedulePage() {
                                 columnLabel={mode === 'caregivers' ? 'Teacher · hours today' : 'Class · subject'}
                                 rows={rows}
                                 summary={summary}
-                                now={offset === 0 ? NOW : null}
+                                now={offset === 0 && showNowLine ? nowMinutes : null}
                                 caregiverOf={caregiverOf}
                                 labelOf={(v) => (mode === 'caregivers' ? v.client : first(caregiverOf(v.caregiver)?.name ?? ''))}
                                 selected={selected}
