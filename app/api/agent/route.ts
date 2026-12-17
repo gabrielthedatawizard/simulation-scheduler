@@ -1,13 +1,49 @@
 import { groq } from '@ai-sdk/groq'
 import { agentTools } from '@ui-sdk/core/agent'
-import { APICallError, generateText, jsonSchema, LoadAPIKeyError, tool, type JSONSchema7, type ModelMessage } from 'ai'
+import { APICallError, generateText, jsonSchema, LoadAPIKeyError, stepCountIs, tool, type JSONSchema7, type ModelMessage } from 'ai'
+import { z } from 'zod'
+
+import { agentActionSchema, proposeAction, runToolAudited } from '@/lib/scheduling/agent'
 
 // The model plans; the browser runs each snapshot/act/query call against the real components
 // (see `useAgentChat`) and posts the results back here as the next request. No `execute` on the
-// tools, so each call ends after one model step and the tool calls go back to the browser.
-const tools = Object.fromEntries(
-    agentTools.map((t) => [t.name, tool({ description: t.description, inputSchema: jsonSchema(t.inputSchema as JSONSchema7) })])
-)
+// snapshot/act/query tools, so each call ends after one model step and those tool calls go back
+// to the browser. propose_change and run_read_tool are the exception: they execute here on the
+// server (gated by human approval for mutations) and their tool calls are filtered out of the
+// browser round-trip below.
+const SERVER_TOOL_NAMES = new Set(['propose_change', 'run_read_tool'])
+
+const serverTools = {
+    propose_change: tool({
+        description:
+            'Propose a data change for human approval. CREATE_EVENT needs an event object (kind teaching|exam|meeting|other, title, subject, teacherId, roomId, classGroupId, start and end as ISO datetimes). CREATE_TEACHER needs a teacher object (name, department, optional homeBlock). DELETE_EVENT needs an eventId. The proposal is recorded as PROPOSED and executes only when a person approves it in the Cion panel. Use this for every request to register, add, create, schedule, or delete records. Never hunt through UI forms for data changes.',
+        inputSchema: agentActionSchema,
+        execute: async (input) => {
+            const activity = await proposeAction(input)
+            return {
+                proposalId: activity.id,
+                status: activity.status,
+                summary: activity.summary,
+                message: 'Proposal recorded and waiting for human approval in the Cion panel activity trail.',
+            }
+        },
+    }),
+    run_read_tool: tool({
+        description: 'Run a read-only check: summarize-today gives counts, exams, and problems. find-clashes scans for double-booked teachers, rooms, and classes.',
+        inputSchema: z.object({ tool: z.enum(['summarize-today', 'find-clashes']) }),
+        execute: async ({ tool: toolName }) => {
+            const { result } = await runToolAudited(toolName)
+            return { text: result.text }
+        },
+    }),
+}
+
+const tools = {
+    ...Object.fromEntries(
+        agentTools.map((t) => [t.name, tool({ description: t.description, inputSchema: jsonSchema(t.inputSchema as JSONSchema7) })])
+    ),
+    ...serverTools,
+}
 
 // Groq's free tier keeps the public demo at $0 (key from console.groq.com, no card). gpt-oss-120b is the
 // free model there that handles tool calls reliably (~0.7s a step); suggestions don't call any model (see `play`).
@@ -22,7 +58,10 @@ const system = `You operate the live dashboard the person is looking at, through
 - This dashboard is SimSchedule, a school timetable board. Toolbar controls are labelled "Previous day", "Today", "Next day", "Day", "Week", "Teachers", and "Classes". The date heading above the board shows the current day, for example "MON, OCT 5 BY TEACHER". To move days, press "Next day" or "Previous day" in the toolbar, then snapshot again and confirm the heading changed before you reply.
 - The Cion panel also has suggestion chips labelled "Show next day" and "Show previous day" that do the same job. Prefer the toolbar buttons.
 - Do not press sidebar items such as "Manage" or "Reports" unless the person explicitly asked for them. They leave this page.
-- Lesson blocks are labelled by class and subject, for example "Form 3A Mathematics". Pressing one opens its detail card.`
+- Lesson blocks are labelled by class and subject, for example "Form 3A Mathematics". Pressing one opens its detail card.
+- For any data change (register a teacher, add or schedule a lesson or exam, delete a lesson), use the propose_change tool and then tell the person the proposal is waiting for their approval in the activity trail below. Do not hunt for forms or sidebar items to make data changes.
+- For questions about today or clashes, use run_read_tool.
+- Always finish with a short reply that states the outcome. If a step fails, say plainly what did not happen, that no changes were made, and offer the reliable alternative (a suggestion chip, the read-only checks, a proposal, or the Manage page). Never end on a tool call without telling the person the result.`
 
 // The browser speaks in content blocks (text, tool_use, tool_result); these translate to and from the
 // AI SDK's messages, so the chat hook doesn't depend on which provider runs the model.
@@ -94,10 +133,12 @@ export async function POST(request: Request) {
             tools,
             messages: toModelMessages(messages),
             maxOutputTokens: 2000,
+            stopWhen: stepCountIs(5),
         })
         const content: Block[] = result.content.flatMap((part): Block[] => {
             if (part.type === 'text' && part.text.trim()) return [{ type: 'text', text: part.text }]
             if (part.type === 'tool-call') {
+                if (SERVER_TOOL_NAMES.has(part.toolName)) return []
                 return [{ type: 'tool_use', id: part.toolCallId, name: part.toolName, input: part.input, ...(part.providerMetadata && { meta: part.providerMetadata as Record<string, Record<string, unknown>> }) }]
             }
             return []

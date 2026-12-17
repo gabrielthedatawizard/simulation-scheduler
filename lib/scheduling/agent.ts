@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   createEvent,
+  createTeacher,
   deleteEvent,
   findEventClashes,
   getActivityById,
@@ -31,6 +32,14 @@ export const AGENT_NAME = "Cion AI";
 export const agentActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("CREATE_EVENT"), event: eventInputSchema }),
   z.object({ type: z.literal("DELETE_EVENT"), eventId: z.string().min(1) }),
+  z.object({
+    type: z.literal("CREATE_TEACHER"),
+    teacher: z.object({
+      name: z.string().trim().min(1).max(120),
+      department: z.string().trim().min(1).max(120),
+      homeBlock: z.string().trim().min(1).max(120).default("Main Block"),
+    }),
+  }),
 ]);
 
 export type AgentAction = z.infer<typeof agentActionSchema>;
@@ -55,6 +64,8 @@ export async function proposeAction(action: AgentAction): Promise<AuditEntry> {
     if (clashes.length > 0) {
       clashNote = ` Warning: ${clashes.map((c) => c.message).join("; ")}.`;
     }
+  } else if (action.type === "CREATE_TEACHER") {
+    summary = `Register teacher "${action.teacher.name}" for ${action.teacher.department} (${action.teacher.homeBlock})`;
   } else {
     const events = await listEvents();
     const target = events.find((e) => e.id === action.eventId);
@@ -67,7 +78,7 @@ export async function proposeAction(action: AgentAction): Promise<AuditEntry> {
     actorType: "AGENT",
     actorName: AGENT_NAME,
     action: action.type,
-    entityType: "ScheduleEvent",
+    entityType: action.type === "CREATE_TEACHER" ? "Teacher" : "ScheduleEvent",
     summary: summary + clashNote,
     payload: action,
     status: "PROPOSED",
@@ -126,6 +137,20 @@ export async function decideProposal(
       decidedAt: now,
       entityId: result.event.id,
       result: `Created event ${result.event.id}.`,
+    });
+    if (!updated) throw new ProposalError("Activity entry not found.", 404);
+    return updated;
+  }
+
+  if (action.type === "CREATE_TEACHER") {
+    const teacher = await createTeacher(action.teacher);
+    const updated = await updateActivity(id, {
+      status: "EXECUTED",
+      decidedBy,
+      decidedAt: now,
+      entityType: "Teacher",
+      entityId: teacher.id,
+      result: `Registered teacher ${teacher.id}.`,
     });
     if (!updated) throw new ProposalError("Activity entry not found.", 404);
     return updated;

@@ -94,6 +94,7 @@ export function useAgentChat({ endpoint = '/api/agent', onRun }: { endpoint?: st
         setBusy(true)
         add({ role: 'user', text })
         history.current.push({ role: 'user', content: text })
+        let replied = false
         try {
             for (let turn = 0; turn < MAX_TURNS; turn++) {
                 const res = await fetch(endpoint, {
@@ -106,13 +107,26 @@ export function useAgentChat({ endpoint = '/api/agent', onRun }: { endpoint?: st
 
                 const content: Block[] = data.content
                 history.current.push({ role: 'assistant', content })
-                content.forEach((block) => block.type === 'text' && block.text?.trim() && add({ role: 'assistant', text: block.text }))
+                content.forEach((block) => {
+                    if (block.type === 'text' && block.text?.trim()) {
+                        replied = true
+                        add({ role: 'assistant', text: block.text })
+                    }
+                })
 
                 const calls = content.filter((block) => block.type === 'tool_use')
                 if (!calls.length) break
                 const results = []
                 for (const call of calls) results.push({ type: 'tool_result', tool_use_id: call.id, content: await runTool(call) })
                 history.current.push({ role: 'user', content: results })
+            }
+            // A run that ends on tool calls (or hits the turn cap) must still tell the person the outcome.
+            if (!replied) {
+                add({
+                    role: 'assistant',
+                    text: 'I stopped there without completing that task, and no changes were made. Try a suggestion chip above, the read-only checks below, or ask me to propose the change for your approval instead.',
+                    error: true,
+                })
             }
         } catch (error) {
             // A half-finished turn can't be continued, so the next message starts a fresh conversation.
