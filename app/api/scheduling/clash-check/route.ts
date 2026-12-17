@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { findClashes } from "@/lib/scheduling/clash";
-import { events } from "@/lib/scheduling/store";
+import { findEventClashes } from "@/lib/scheduling/repository";
 import { eventInputSchema } from "@/lib/scheduling/validation";
 
 /**
@@ -14,6 +13,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid event", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const clashes = findClashes(parsed.data, events);
+  const clashes = await findEventClashes(parsed.data);
   return NextResponse.json({ ok: clashes.length === 0, clashes });
 }

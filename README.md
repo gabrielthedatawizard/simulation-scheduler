@@ -54,12 +54,15 @@ Next.js API, instead of forcing two languages and two deploys on day one.
 | `POST /api/events` | Create a lesson/exam: `409` with clashes if teacher/room/class is busy |
 | `POST /api/scheduling/clash-check` | Dry-run clash detection for a candidate event |
 | `GET /api/catalog` | Teachers, rooms and class groups |
+| `POST /api/catalog/class-groups` | Find a class group by name or create it |
 
 Clash rules live in one tested place: `lib/scheduling/clash.ts`.
-Current storage is an in-memory demo store (`lib/scheduling/store.ts`) so the
-public deployment works without a database; `/api/health` reports
-`"storage": "memory-demo"` until Postgres is wired (the Prisma schema is
-ready. See below).
+Storage is Postgres (Supabase) through the repository layer in
+`lib/scheduling/repository.ts`, with indexes on every scheduling query and
+database exclusion constraints that block teacher and room double-booking.
+Without `DATABASE_URL` the API falls back to an in-memory demo store, and
+`/api/health` reports which backend is active. The board loads catalog and
+events from the API and falls back to static demo data if the API is empty.
 
 ## Run locally
 
@@ -68,20 +71,26 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-## Wire up Postgres (Neon/Supabase)
+## Database (Supabase Postgres)
 
-1. Create a Postgres database and copy its connection string.
-2. `cp .env.example .env.local` and set `DATABASE_URL=...`.
-3. `npx prisma migrate dev --name init`
-4. Point `lib/scheduling/store.ts` at Prisma queries (the models mirror the
-   in-memory types one-to-one) and `/api/health` will report `"postgres"`.
+1. Create a project in Supabase and copy the pooler connection strings from
+   Dashboard > Connect (transaction pooler for `DATABASE_URL`, session
+   pooler for `DIRECT_URL`). See `.env.example`.
+2. `cp .env.example .env` and fill in your values. `.env` is gitignored.
+3. `npx prisma migrate deploy` applies the committed migrations, including
+   FK indexes and the teacher/room exclusion constraints.
+4. `npx prisma db seed` loads the demo school, term, teachers, rooms,
+   classes, subjects, and the seeded week of lessons and exams.
+5. Set the same `DATABASE_URL` and `DIRECT_URL` variables in Vercel.
 
 ## Roadmap
 
 - [x] Panelo schedule board, re-skinned for schools (teaching + exams)
 - [x] Clash-checked scheduling API (teacher / room / class group)
 - [x] Postgres schema (Prisma): schools, terms, teachers, rooms, classes, events
-- [ ] Persist events in Postgres; auth + roles (admin, teacher, student views)
+- [x] Persist events in Postgres (Supabase): migrations, indexes, exclusion constraints, seeded demo week, board wired to the API
+- [ ] Class-group exclusion constraint once the seed timetable is clash-free by class
+- [ ] Auth + roles (admin, teacher, student views)
 - [ ] Python OR-Tools solver service: generate & repair whole timetables
 - [ ] Imports (CSV/Excel class lists), iCal/Google Calendar export, print views
 

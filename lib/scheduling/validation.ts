@@ -15,3 +15,5 @@ export const eventInputSchema = z
     message: "end must be after start",
     path: ["end"],
   });
+
+export type EventInput = z.infer<typeof eventInputSchema>;

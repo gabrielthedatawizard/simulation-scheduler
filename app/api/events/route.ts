@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
-import { findClashes } from "@/lib/scheduling/clash";
-import { events } from "@/lib/scheduling/store";
-import type { EventKind, ScheduleEvent } from "@/lib/scheduling/types";
+import { createEvent, getStorageBackend, listEvents } from "@/lib/scheduling/repository";
+import type { EventKind } from "@/lib/scheduling/types";
 import { eventInputSchema } from "@/lib/scheduling/validation";
 
 /** GET /api/events?kind=teaching|exam|meeting|other */
-export function GET(request: Request) {
+export async function GET(request: Request) {
   const kind = new URL(request.url).searchParams.get("kind") as EventKind | null;
-  const list = kind ? events.filter((e) => e.kind === kind) : events;
-  return NextResponse.json({ events: list, storage: process.env.DATABASE_URL ? "postgres" : "memory-demo" });
+  const events = await listEvents(kind);
+  return NextResponse.json({ events, storage: getStorageBackend() });
 }
 
 /**
@@ -22,16 +21,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid event", issues: parsed.error.issues }, { status: 400 });
   }
 
-  const clashes = findClashes(parsed.data, events);
-  if (clashes.length > 0) {
-    return NextResponse.json({ error: "Schedule clash", clashes }, { status: 409 });
+  try {
+    const result = await createEvent(parsed.data);
+    if ("clashes" in result) {
+      return NextResponse.json({ error: "Schedule clash", clashes: result.clashes }, { status: 409 });
+    }
+    return NextResponse.json({ event: result.event }, { status: 201 });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not create event. The teacher, room or class group may not exist." },
+      { status: 400 }
+    );
   }
-
-  const event: ScheduleEvent = {
-    ...parsed.data,
-    id: `evt-${Date.now().toString(36)}`,
-    status: "confirmed",
-  };
-  events.push(event);
-  return NextResponse.json({ event }, { status: 201 });
 }

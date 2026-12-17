@@ -13,6 +13,8 @@ import { cn } from '@/components/panelo-ui/lib/utils'
 import { Board, type BoardRow, WeekBoard, type WeekRow } from './board'
 import { alerts, AREAS, type Area, caregivers, clockFull, focusRing, NOW, PINNED, STATUS, type Status, TODAY, type Visit, visits as seed } from './data'
 import { NewVisitDialog } from './new-visit'
+import { mapApiEvents, mapCatalogTeacher } from '@/lib/scheduling/board-mapper'
+import type { ClassGroup, Room, ScheduleEvent } from '@/lib/scheduling/types'
 import { Sidebar } from './sidebar'
 
 /* -------------------------------------------------------------------------- */
@@ -71,6 +73,11 @@ export default function SchedulePage() {
     const [selected, setSelected] = useState<string | null>(null)
     const [flash, setFlash] = useState<string | null>(null)
     const [added, setAdded] = useState<Visit[]>([])
+    // Board data starts as the static demo set, then swaps to API/DB data when available.
+    const [boardTeachers, setBoardTeachers] = useState(caregivers)
+    const [boardSeed, setBoardSeed] = useState<Visit[]>(seed)
+    const [catalogRooms, setCatalogRooms] = useState<Room[]>([])
+    const [catalogClasses, setCatalogClasses] = useState<ClassGroup[]>([])
     const [creating, setCreating] = useState(false)
     const [collapsed, setCollapsed] = useState(false)
     const [sheet, setSheet] = useState(false)
@@ -84,7 +91,7 @@ export default function SchedulePage() {
     const search = useRef<HTMLInputElement>(null)
     const wide = useMedia('(min-width: 1024px)')
 
-    const all = useMemo(() => [...seed, ...added], [added])
+    const all = useMemo(() => [...boardSeed, ...added], [boardSeed, added])
 
     /** The day's lessons. Today is the live board; other days replay the timetable: done before, booked after. */
     const dayVisits = useMemo(
@@ -92,18 +99,18 @@ export default function SchedulePage() {
             (day: number): Visit[] => {
                 if (day === 0) return all
                 const weekend = dateOf(day).index >= 5
-                return seed
+                return boardSeed
                     .filter((v) => !weekend || hash(`${v.id}:${day}`) > 0.42)
                     .map((v) => ({ ...v, caregiver: v.from ?? v.caregiver, status: (day < 0 ? 'completed' : 'confirmed') as Status, evv: day < 0 ? 'Room confirmed' : 'Scheduled', note: undefined }))
             },
-        [all]
+        [all, boardSeed]
     )
 
     const today = dayVisits(offset)
     const q = query.trim().toLowerCase()
-    const inScope = (v: Visit) => (!area || v.area === area) && (!q || `${v.clientFull} ${caregivers.find((c) => c.id === v.caregiver)?.name}`.toLowerCase().includes(q))
+    const inScope = (v: Visit) => (!area || v.area === area) && (!q || `${v.clientFull} ${boardTeachers.find((c) => c.id === v.caregiver)?.name}`.toLowerCase().includes(q))
     const scoped = today.filter(inScope)
-    const caregiverOf = (id: string) => caregivers.find((c) => c.id === id)
+    const caregiverOf = (id: string) => boardTeachers.find((c) => c.id === id)
 
     const date = dateOf(offset)
     const onShift = new Set(today.map((v) => v.caregiver)).size
@@ -139,6 +146,29 @@ export default function SchedulePage() {
         const timer = window.setTimeout(() => setFlash(null), 1800)
         return () => window.clearTimeout(timer)
     }, [flash])
+
+    // Load the persisted timetable (Postgres via the API). Falls back to the static demo set.
+    useEffect(() => {
+        let cancelled = false
+        ;(async () => {
+            try {
+                const [catRes, evRes] = await Promise.all([fetch('/api/catalog'), fetch('/api/events')])
+                if (!catRes.ok || !evRes.ok) return
+                const [cat, ev] = await Promise.all([catRes.json(), evRes.json()])
+                if (cancelled || !Array.isArray(ev.events) || ev.events.length === 0) return
+                setCatalogRooms(cat.rooms ?? [])
+                setCatalogClasses(cat.classGroups ?? [])
+                if (Array.isArray(cat.teachers) && cat.teachers.length > 0) setBoardTeachers(cat.teachers.map(mapCatalogTeacher))
+                setBoardSeed(mapApiEvents(ev.events as ScheduleEvent[], cat))
+                setBlocks((prev) => [...new Set([...prev, ...(cat.rooms ?? []).map((r: Room) => r.block)])])
+            } catch {
+                // Static demo data remains in place.
+            }
+        })()
+        return () => {
+            cancelled = true
+        }
+    }, [])
 
     /** Sidebar nav actions: every item does something visible on this board. */
     const handleNav = (label: string) => {
@@ -220,7 +250,7 @@ export default function SchedulePage() {
     const hoursOf = (list: Visit[]) => list.reduce((sum, v) => sum + (v.end - v.start), 0) / 60
     const dayRows: BoardRow[] =
         mode === 'caregivers'
-            ? caregivers.flatMap((c): BoardRow[] => {
+            ? boardTeachers.flatMap((c): BoardRow[] => {
                   const mine = scoped.filter((v) => v.caregiver === c.id).sort((a, b) => a.start - b.start)
                   const out = offset === 0 && c.calledOut && (!area || c.area === area) && (!q || c.name.toLowerCase().includes(q))
                   if (!mine.length && !out) return []
@@ -266,7 +296,7 @@ export default function SchedulePage() {
     })
     const weekRows: WeekRow[] = useMemo(() => {
         const perDay = weekDays.map((d) => dayVisits(d.offset).filter(inScope))
-        const keys = mode === 'caregivers' ? caregivers.map((c) => c.id) : [...new Set(perDay.flat().map((v) => v.clientFull))]
+        const keys = mode === 'caregivers' ? boardTeachers.map((c) => c.id) : [...new Set(perDay.flat().map((v) => v.clientFull))]
         return keys
             .map((key): WeekRow => {
                 const c = caregiverOf(key)
@@ -290,6 +320,52 @@ export default function SchedulePage() {
     const step = (direction: number) => {
         setSelected(null)
         setOffset((o) => o + direction * (view === 'week' ? 7 : 1))
+    }
+
+    /** Persist a newly added lesson through the API. On a server clash (room or class), remove the optimistic copy and explain why. */
+    const persistLesson = async (draft: Omit<Visit, 'id' | 'status' | 'area'>, localId: string, area: Area) => {
+        try {
+            const room = catalogRooms.find((r) => r.block === area) ?? catalogRooms[0]
+            let classGroupId = catalogClasses.find((c) => c.name === draft.client)?.id
+            if (!classGroupId) {
+                const res = await fetch('/api/catalog/class-groups', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: draft.client }),
+                })
+                if (res.ok) {
+                    const data = await res.json()
+                    classGroupId = data.classGroup.id as string
+                    setCatalogClasses((list) => [...list, data.classGroup])
+                }
+            }
+            if (!room || !classGroupId) return
+            const res = await fetch('/api/events', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    kind: /exam/i.test(draft.service) ? 'exam' : 'teaching',
+                    title: draft.clientFull,
+                    subject: draft.service.split(' · ')[0],
+                    teacherId: draft.caregiver,
+                    roomId: room.id,
+                    classGroupId,
+                    start: new Date(BASE + draft.start * 60_000).toISOString(),
+                    end: new Date(BASE + draft.end * 60_000).toISOString(),
+                }),
+            })
+            if (res.status === 409) {
+                const data = await res.json().catch(() => null)
+                setAdded((list) => list.filter((v) => v.id !== localId))
+                window.alert(
+                    Array.isArray(data?.clashes)
+                        ? data.clashes.map((c: { message: string }) => c.message).join('\n')
+                        : 'That time clashes with an existing lesson.'
+                )
+            }
+        } catch {
+            // Keep the local lesson if the network fails. The server data wins on reload.
+        }
     }
 
     const sidebar = (
@@ -602,12 +678,13 @@ export default function SchedulePage() {
             <NewVisitDialog
                 open={creating}
                 onOpenChange={setCreating}
-                caregivers={caregivers.filter((c) => !c.calledOut)}
+                caregivers={boardTeachers.filter((c) => !c.calledOut)}
                 visits={dayVisits(0)}
                 onCreate={(draft) => {
                     const id = `new-${added.length + 1}`
                     const area = (caregiverOf(draft.caregiver)?.area ?? blocks[0]) as Area
                     setAdded((list) => [...list, { ...draft, id, area, status: 'confirmed' }])
+                    void persistLesson(draft, id, area)
                     setOffset(0)
                     setView('day')
                     setShowAll(true)

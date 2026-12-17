@@ -26,6 +26,20 @@ export interface ClassGroup {
   level?: string;
 }
 
+/** Full catalog payload served by GET /api/catalog. */
+export interface Catalog {
+  teachers: CatalogTeacher[];
+  rooms: Room[];
+  classGroups: ClassGroup[];
+}
+
+/** Teacher as returned by the catalog API, including board fields. */
+export interface CatalogTeacher extends Teacher {
+  homeBlock: string;
+  avatar?: string;
+  calledOut?: string | null;
+}
+
 /** One scheduled lesson, exam paper, meeting or other calendar item. */
 export interface ScheduleEvent {
   id: string;
@@ -40,6 +54,7 @@ export interface ScheduleEvent {
   /** ISO 8601 */
   end: string;
   status: EventStatus;
+  note?: string;
 }
 
 export type ClashResource = "teacher" | "room" | "classGroup";

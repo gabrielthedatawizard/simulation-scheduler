@@ -7,8 +7,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum EventKind {
@@ -49,7 +50,12 @@ model Teacher {
   id         String          @id @default(cuid())
   name       String
   department String
+  homeBlock  String          @default("Main Block")
+  avatar     String?
+  calledOut  String?
   events     ScheduleEvent[]
+
+  @@index([department])
 }
 
 model Room {
@@ -94,11 +100,14 @@ model ScheduleEvent {
   classGroup   ClassGroup  @relation(fields: [classGroupId], references: [id])
   startsAt     DateTime
   endsAt       DateTime
+  note         String?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
+  @@index([termId, startsAt])
   @@index([teacherId, startsAt])
   @@index([roomId, startsAt])
   @@index([classGroupId, startsAt])
+  @@index([subjectId, startsAt])
   @@index([startsAt, endsAt])
 }
