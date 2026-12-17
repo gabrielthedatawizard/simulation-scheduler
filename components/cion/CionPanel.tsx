@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Check, Loader2, RefreshCw, Send, Sparkles, X } from 'lucide-react'
 
+import { Button } from '@ui-sdk/react/button'
 import { useAgentChat, type AgentChatEntry } from '@/components/panelo-ui/hooks/use-agent-chat'
 import { Sheet, SheetContent, SheetTitle } from '@/components/panelo-ui/ui/sheet'
 import { focusRing } from '@/components/panelo-ui/blocks/dashboard-pages/thirteen/data'
@@ -66,7 +67,7 @@ function outcomeText(entry: AuditEntry, updated: AuditEntry): string {
     if (updated.status === 'REJECTED') return 'Rejected. Nothing was changed.'
     const payload = entry.payload as { type?: string; event?: { title?: string; start?: string }; teacher?: { name?: string } } | undefined
     if (payload?.type === 'CREATE_TEACHER') {
-        return `Approved. ${payload.teacher?.name ?? 'The teacher'} is registered under Manage. The teacher appears on the board once lessons are scheduled.`
+        return `Approved. ${payload.teacher?.name ?? 'The teacher'} is registered and listed on the board. Schedule a lesson to add it to the timetable.`
     }
     if (payload?.type === 'CREATE_EVENT' && payload.event?.start) {
         const day = new Date(payload.event.start).toLocaleDateString('en-GB', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -248,9 +249,9 @@ export function CionPanel({
                     <section aria-label="Ask Cion" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">
                         <div className="flex flex-wrap gap-1.5">
                             {SUGGESTIONS.map((s) => (
-                                <button
+                                <Button
                                     key={s.label}
-                                    type="button"
+                                   
                                     disabled={busy}
                                     onClick={() => {
                                         onUiAction?.(s.action)
@@ -263,7 +264,7 @@ export function CionPanel({
                                     }}
                                     className={cn('h-7 cursor-pointer rounded-full px-2.5 text-[12px] font-medium ring-1 ring-(--line) transition-colors hover:bg-(--board) disabled:opacity-40', focusRing)}>
                                     {s.label}
-                                </button>
+                                </Button>
                             ))}
                         </div>
 

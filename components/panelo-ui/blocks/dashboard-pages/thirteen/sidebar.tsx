@@ -3,6 +3,7 @@
 import { type FormEvent, type Ref, useState } from 'react'
 import { ArrowUpDown, CircleHelp, Plus, Search, Settings } from 'lucide-react'
 
+import { Button } from '@ui-sdk/react/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/panelo-ui/ui/avatar'
 import { Input } from '@/components/panelo-ui/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/panelo-ui/ui/popover'
@@ -103,8 +104,8 @@ export function Sidebar({ query, onQuery, searchRef, area, onArea, areaCounts, b
                         <ul className="mt-2 flex flex-col gap-1.5">
                             {group.items.map((entry) => (
                                 <li key={entry.label}>
-                                    <button
-                                        type="button"
+                                    <Button
+                                       
                                         aria-current={activeNav === entry.label ? 'page' : undefined}
                                         onClick={() => {
                                             setActiveNav(entry.label)
@@ -119,7 +120,7 @@ export function Sidebar({ query, onQuery, searchRef, area, onArea, areaCounts, b
                                                 <span className="sr-only"> new</span>
                                             </span>
                                         ) : null}
-                                    </button>
+                                    </Button>
                                 </li>
                             ))}
                         </ul>
@@ -173,15 +174,15 @@ export function Sidebar({ query, onQuery, searchRef, area, onArea, areaCounts, b
                             const on = area === name
                             return (
                                 <li key={name}>
-                                    <button
-                                        type="button"
+                                    <Button
+                                       
                                         aria-pressed={on}
                                         onClick={() => onArea(on ? null : name)}
                                         className={cn(item, 'h-[30px] text-[13.5px]', focusRing, on && cn(surface, 'text-foreground hover:bg-card'))}>
                                         <span aria-hidden className={cn('size-2 shrink-0 rounded-[2px]', on ? 'bg-foreground' : 'bg-muted-foreground/30')} />
                                         <span className="flex-1 text-start">{name}</span>
                                         <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{areaCounts[name] ?? 0}</span>
-                                    </button>
+                                    </Button>
                                 </li>
                             )
                         })}
@@ -191,16 +192,16 @@ export function Sidebar({ query, onQuery, searchRef, area, onArea, areaCounts, b
 
             <ul className="flex flex-col gap-1">
                 <li>
-                    <button type="button" onClick={onHelp} className={cn(item, 'text-start', focusRing)}>
+                    <Button onClick={onHelp} className={cn(item, 'text-start', focusRing)}>
                         <CircleHelp className="size-4 opacity-80" aria-hidden />
                         Help and support
-                    </button>
+                    </Button>
                 </li>
                 <li>
-                    <button type="button" onClick={onSettings} className={cn(item, 'text-start', focusRing)}>
+                    <Button onClick={onSettings} className={cn(item, 'text-start', focusRing)}>
                         <Settings className="size-4 opacity-80" aria-hidden />
                         Settings
-                    </button>
+                    </Button>
                 </li>
             </ul>
             <Popover>

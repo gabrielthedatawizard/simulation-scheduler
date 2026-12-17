@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, Inbox, MapPin, PanelLeft, Plus, Sparkles } from 'lucide-react'
 
+import { Button } from '@ui-sdk/react/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/panelo-ui/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/panelo-ui/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/panelo-ui/ui/popover'
@@ -263,7 +264,10 @@ export default function SchedulePage() {
             ? boardTeachers.flatMap((c): BoardRow[] => {
                   const mine = scoped.filter((v) => v.caregiver === c.id).sort((a, b) => a.start - b.start)
                   const out = offset === 0 && c.calledOut && (!area || c.area === area) && (!q || c.name.toLowerCase().includes(q))
-                  if (!mine.length && !out) return []
+                  // Every registered teacher gets a row in this view, even with no lessons today,
+                  // so newly registered teachers are visible immediately (empty track).
+                  const matchesFilters = (!area || c.area === area) && (!q || c.name.toLowerCase().includes(q))
+                  if (!mine.length && !out && !matchesFilters) return []
                   return [
                       {
                           key: c.id,
@@ -421,21 +425,20 @@ export default function SchedulePage() {
 
             <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] bg-card shadow-xs ring-1 ring-(--line)">
                 <div className="flex h-[54px] shrink-0 items-center gap-3 border-b border-(--line) ps-3.5 pe-3">
-                    <button
-                        type="button"
+                    <Button
                         aria-label={wide ? (collapsed ? 'Show sidebar' : 'Hide sidebar') : 'Open navigation'}
                         aria-expanded={wide ? !collapsed : sheet}
                         onClick={() => (wide ? setCollapsed((v) => !v) : setSheet(true))}
                         className={cn('grid size-7 place-items-center rounded-[7px] text-muted-foreground hover:bg-(--board) hover:text-foreground', focusRing)}>
                         <PanelLeft className="size-4" aria-hidden />
-                    </button>
+                    </Button>
                     <span aria-hidden className="h-4 w-px bg-(--line)" />
                     <nav aria-label="Breadcrumb" className="min-w-0">
                         <ol className="flex items-center gap-2 text-[13.5px]">
                             <li className="hidden text-muted-foreground sm:block">
-                                <button type="button" onClick={() => (wide ? setCollapsed(false) : setSheet(true))} className={cn('cursor-pointer rounded-sm hover:text-foreground', focusRing)}>
+                                <Button onClick={() => (wide ? setCollapsed(false) : setSheet(true))} className={cn('cursor-pointer rounded-sm hover:text-foreground', focusRing)}>
                                     Operations
-                                </button>
+                                </Button>
                             </li>
                             <li aria-hidden className="hidden text-muted-foreground/60 sm:block">
                                 <ChevronRight className="size-3.5" />
@@ -498,14 +501,14 @@ export default function SchedulePage() {
                                 </ul>
                             </PopoverContent>
                         </Popover>
-                        <button
-                            type="button"
+                        <Button
+                           
                             aria-label="Cion AI agent panel"
                             aria-expanded={cionOpen}
                             onClick={() => setCionOpen((v) => !v)}
                             className={cn(control, 'cursor-pointer bg-foreground text-background hover:bg-foreground/90 size-[34px]', focusRing)}>
                             <Sparkles className="size-4" aria-hidden />
-                        </button>
+                        </Button>
                     </div>
                 </div>
 
@@ -520,28 +523,28 @@ export default function SchedulePage() {
 
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="flex items-center gap-1.5">
-                                <button type="button" aria-label={view === 'week' ? 'Previous week' : 'Previous day'} onClick={() => step(-1)} className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
+                                <Button aria-label={view === 'week' ? 'Previous week' : 'Previous day'} onClick={() => step(-1)} className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
                                     <ChevronLeft className="size-4" aria-hidden />
-                                </button>
-                                <button type="button" aria-disabled={offset === 0} onClick={() => offset !== 0 && (setOffset(0), setSelected(null))} className={cn(control, 'cursor-pointer px-3 aria-disabled:cursor-default', focusRing)}>
+                                </Button>
+                                <Button aria-disabled={offset === 0} onClick={() => offset !== 0 && (setOffset(0), setSelected(null))} className={cn(control, 'cursor-pointer px-3 aria-disabled:cursor-default', focusRing)}>
                                     Today
-                                </button>
-                                <button type="button" aria-label={view === 'week' ? 'Next week' : 'Next day'} onClick={() => step(1)} className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
+                                </Button>
+                                <Button aria-label={view === 'week' ? 'Next week' : 'Next day'} onClick={() => step(1)} className={cn(control, 'size-[34px] cursor-pointer', focusRing)}>
                                     <ChevronRight className="size-4" aria-hidden />
-                                </button>
+                                </Button>
                             </div>
                             <div role="group" aria-label="Range" className={segment}>
                                 {(['day', 'week'] as const).map((v) => (
-                                    <button key={v} type="button" aria-pressed={view === v} onClick={() => (setView(v), setSelected(null))} className={cn(segmentItem, focusRing)}>
+                                    <Button key={v} aria-pressed={view === v} onClick={() => (setView(v), setSelected(null))} className={cn(segmentItem, focusRing)}>
                                         {v === 'day' ? 'Day' : 'Week'}
-                                    </button>
+                                    </Button>
                                 ))}
                             </div>
                             <div role="group" aria-label="Group by" className={segment}>
                                 {(['caregivers', 'clients'] as const).map((m) => (
-                                    <button key={m} type="button" aria-pressed={mode === m} onClick={() => (setMode(m), setSelected(null), setShowAll(false))} className={cn(segmentItem, focusRing)}>
+                                    <Button key={m} aria-pressed={mode === m} onClick={() => (setMode(m), setSelected(null), setShowAll(false))} className={cn(segmentItem, focusRing)}>
                                         {m === 'caregivers' ? 'Teachers' : 'Classes'}
-                                    </button>
+                                    </Button>
                                 ))}
                             </div>
                             <DropdownMenu>
@@ -563,10 +566,10 @@ export default function SchedulePage() {
                                     </DropdownMenuRadioGroup>
                                 </DropdownMenuContent>
                             </DropdownMenu>
-                            <button type="button" onClick={() => setCreating(true)} className={cn('flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>
+                            <Button onClick={() => setCreating(true)} className={cn('flex h-[34px] cursor-pointer items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90', focusRing)}>
                                 <Plus className="size-4" aria-hidden />
                                 New lesson
-                            </button>
+                            </Button>
                         </div>
                     </div>
 
@@ -588,9 +591,9 @@ export default function SchedulePage() {
                                         <span className="flex items-center gap-2">
                                             Showing {rows.length} of {ordered.length} {noun}
                                             {ordered.length > rows.length || showAll ? (
-                                                <button type="button" onClick={() => setShowAll((v) => !v)} className={cn('rounded-sm text-foreground uppercase underline-offset-2 hover:underline', focusRing)}>
+                                                <Button onClick={() => setShowAll((v) => !v)} className={cn('rounded-sm text-foreground uppercase underline-offset-2 hover:underline', focusRing)}>
                                                     · {showAll ? 'Show fewer' : 'Show all'}
-                                                </button>
+                                                </Button>
                                             ) : null}
                                         </span>
                                     ) : (
