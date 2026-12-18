@@ -268,7 +268,7 @@ export async function runTool(tool: AgentTool, options: AgentToolOptions = {}): 
     const shown = queried.events.slice(0, limit);
     const lines = shown.map(
       (e) =>
-        `#${e.id} ${e.title} | ${e.start.slice(0, 10)} ${fmtTime(e.start)}-${fmtTime(e.end)} UTC | ${e.subject ?? "no subject"} | ${teacherName(e.teacherId)} | ${roomName(e.roomId)} | ${className(e.classGroupId)} | ${e.kind}/${e.status}`
+        `#${e.id} ${e.title} | ${e.start.slice(0, 10)} ${fmtTime(e.start)}-${fmtTime(e.end)} UTC | ${e.subject ?? "no subject"} | ${teacherName(e.teacherId)} (${e.teacherId}) | ${roomName(e.roomId)} (${e.roomId}) | ${className(e.classGroupId)} (${e.classGroupId}) | ${e.kind}/${e.status}`
     );
     const text = [
       scopeLine(queried.scope),
