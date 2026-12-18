@@ -17,8 +17,11 @@ import type {
   ClassGroup,
   Clash,
   EventKind,
+  ResolvedScheduleScope,
   Room,
   ScheduleEvent,
+  ScheduleQueryResult,
+  ScheduleScopeInput,
   Subject,
   Teacher,
 } from "./types";
@@ -231,6 +234,183 @@ function findOrCreateClassGroupMemory(name: string): ClassGroup {
 export async function listEvents(kind?: EventKind | null): Promise<ScheduleEvent[]> {
   if (getStorageBackend() === "postgres") return listEventsDb(kind);
   return kind ? memoryEvents.filter((e) => e.kind === kind) : [...memoryEvents];
+}
+
+/* ------------------------- Scoped schedule retrieval ------------------------ */
+
+type DateCount = { date: string; count: number };
+
+const DAY_MS = 86_400_000;
+const dateOnlyRe = /^\d{4}-\d{2}-\d{2}$/;
+
+function addDays(dateStr: string, days: number): string {
+  return new Date(Date.parse(`${dateStr}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function dayBounds(dateStr: string): { from: string; toExclusive: string } {
+  return { from: `${dateStr}T00:00:00.000Z`, toExclusive: `${addDays(dateStr, 1)}T00:00:00.000Z` };
+}
+
+function mondayOf(dateStr: string): string {
+  const dow = new Date(Date.parse(`${dateStr}T00:00:00.000Z`)).getUTCDay();
+  return addDays(dateStr, -((dow + 6) % 7));
+}
+
+function parseFrom(value?: string): string | undefined {
+  if (!value) return undefined;
+  return dateOnlyRe.test(value) ? `${value}T00:00:00.000Z` : new Date(value).toISOString();
+}
+
+function parseToExclusive(value?: string): string | undefined {
+  if (!value) return undefined;
+  return dateOnlyRe.test(value) ? `${addDays(value, 1)}T00:00:00.000Z` : new Date(value).toISOString();
+}
+
+async function getEventDateCounts(): Promise<DateCount[]> {
+  if (getStorageBackend() === "postgres") {
+    const rows = await prisma.$queryRaw<{ day: Date; count: number }[]>`
+      SELECT CAST("startsAt" AT TIME ZONE 'UTC' AS date) AS day, COUNT(*)::int AS count
+      FROM "ScheduleEvent" GROUP BY 1 ORDER BY 1`;
+    return rows.map((r) => ({ date: new Date(r.day).toISOString().slice(0, 10), count: Number(r.count) }));
+  }
+  const counts = new Map<string, number>();
+  for (const e of memoryEvents) {
+    const d = e.start.slice(0, 10);
+    counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) => ({ date, count }));
+}
+
+function latestDayOf(counts: DateCount[]): DateCount | null {
+  if (counts.length === 0) return null;
+  return [...counts].sort((a, b) => b.count - a.count || b.date.localeCompare(a.date))[0];
+}
+
+async function fetchScopedEvents(
+  range: { from?: string; toExclusive?: string; termId?: string },
+  input: ScheduleScopeInput
+): Promise<ScheduleEvent[]> {
+  if (getStorageBackend() === "postgres") {
+    const where: Prisma.ScheduleEventWhereInput = {};
+    if (range.termId) where.termId = range.termId;
+    else if (range.from || range.toExclusive) {
+      where.startsAt = {
+        ...(range.from ? { gte: new Date(range.from) } : {}),
+        ...(range.toExclusive ? { lt: new Date(range.toExclusive) } : {}),
+      };
+    }
+    if (input.kind) where.kind = KIND_TO_DB[input.kind];
+    if (input.teacherId) where.teacherId = input.teacherId;
+    if (input.classGroupId) where.classGroupId = input.classGroupId;
+    if (input.roomId) where.roomId = input.roomId;
+    if (input.subject) where.subject = { name: { equals: input.subject, mode: "insensitive" } };
+    const rows = await prisma.scheduleEvent.findMany({
+      where,
+      include: eventInclude,
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toApiEvent);
+  }
+  return memoryEvents.filter((e) => {
+    if (range.termId) return false;
+    if (range.from && new Date(e.start).getTime() < Date.parse(range.from)) return false;
+    if (range.toExclusive && new Date(e.start).getTime() >= Date.parse(range.toExclusive)) return false;
+    if (input.kind && e.kind !== input.kind) return false;
+    if (input.teacherId && e.teacherId !== input.teacherId) return false;
+    if (input.classGroupId && e.classGroupId !== input.classGroupId) return false;
+    if (input.roomId && e.roomId !== input.roomId) return false;
+    if (input.subject && !(e.subject ?? "").toLowerCase().includes(input.subject.toLowerCase())) return false;
+    return true;
+  });
+}
+
+/**
+ * Retrieve events for an explicit scope. Dates are UTC calendar dates.
+ * With fallbackToLatestDay, an empty scoped result falls back to the
+ * busiest scheduled day and says so in scope.fallbackUsed. Callers must
+ * surface that label instead of calling the fallback "today".
+ */
+export async function querySchedule(
+  input: ScheduleScopeInput & { fallbackToLatestDay?: boolean } = {}
+): Promise<ScheduleQueryResult> {
+  const availableDates = await getEventDateCounts();
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const mode = input.mode ?? (input.date ? "date" : input.from || input.to ? "range" : "all");
+
+  let scope: ResolvedScheduleScope;
+  let range: { from?: string; toExclusive?: string; termId?: string } = {};
+
+  if (mode === "today" || mode === "date") {
+    const anchor = input.date ?? todayUtc;
+    range = dayBounds(anchor);
+    scope = { mode, anchorDate: anchor, ...range, label: `${mode === "today" ? "Today" : "Date"} ${anchor} (UTC)` };
+  } else if (mode === "week") {
+    const anchor = input.date ?? todayUtc;
+    const monday = mondayOf(anchor);
+    range = { from: `${monday}T00:00:00.000Z`, toExclusive: `${addDays(monday, 7)}T00:00:00.000Z` };
+    scope = { mode, anchorDate: anchor, ...range, label: `Week of ${monday} (Mon to Sun, UTC)` };
+  } else if (mode === "range") {
+    range = { from: parseFrom(input.from), toExclusive: parseToExclusive(input.to) };
+    scope = {
+      mode,
+      anchorDate: (range.from ?? todayUtc).slice(0, 10),
+      ...range,
+      label: `Range ${range.from ?? "open"} to ${range.toExclusive ?? "open"} (exclusive end, UTC)`,
+    };
+  } else if (mode === "latest-day") {
+    const latest = latestDayOf(availableDates);
+    const anchor = latest?.date ?? todayUtc;
+    range = dayBounds(anchor);
+    scope = { mode, anchorDate: anchor, ...range, label: `Latest scheduled day ${anchor} (UTC, most events)` };
+  } else if (mode === "term") {
+    if (getStorageBackend() === "postgres") {
+      const anchorInstant = new Date(`${input.date ?? todayUtc}T00:00:00.000Z`);
+      const term =
+        (await prisma.term.findFirst({
+          where: { startsAt: { lte: anchorInstant }, endsAt: { gte: anchorInstant } },
+          orderBy: { startsAt: "desc" },
+        })) ?? (await prisma.term.findFirst({ orderBy: { startsAt: "desc" } }));
+      if (term) {
+        range = { termId: term.id, from: term.startsAt.toISOString(), toExclusive: new Date(term.endsAt.getTime() + 1).toISOString() };
+        scope = { mode, anchorDate: term.startsAt.toISOString().slice(0, 10), ...range, label: `Term ${term.name}` };
+      } else {
+        const latest = latestDayOf(availableDates);
+        const anchor = latest?.date ?? todayUtc;
+        range = dayBounds(anchor);
+        scope = { mode: "latest-day", anchorDate: anchor, ...range, label: `Latest scheduled day ${anchor} (UTC, no term found)`, fallbackUsed: "No term exists yet, so the latest scheduled day is shown instead." };
+      }
+    } else {
+      const latest = latestDayOf(availableDates);
+      const anchor = latest?.date ?? todayUtc;
+      range = dayBounds(anchor);
+      scope = { mode: "latest-day", anchorDate: anchor, ...range, label: `Latest scheduled day ${anchor} (UTC, memory backend has no terms)`, fallbackUsed: "Term scope needs Postgres terms; the latest scheduled day is shown instead." };
+    }
+  } else {
+    const anchor = availableDates[availableDates.length - 1]?.date ?? todayUtc;
+    scope = { mode: "all", anchorDate: anchor, label: "All scheduled events (entire stored dataset)" };
+  }
+
+  let events = await fetchScopedEvents(range, input);
+
+  if (events.length === 0 && input.fallbackToLatestDay && mode !== "all" && mode !== "latest-day") {
+    const latest = latestDayOf(availableDates);
+    if (latest) {
+      const fallbackRange = dayBounds(latest.date);
+      const fallbackEvents = await fetchScopedEvents(fallbackRange, input);
+      if (fallbackEvents.length > 0) {
+        scope = {
+          mode: "latest-day",
+          anchorDate: latest.date,
+          ...fallbackRange,
+          label: `Latest scheduled day ${latest.date} (UTC, most events)`,
+          fallbackUsed: `No events match the requested scope (${scope.label}). Showing the latest scheduled day instead. This is not calendar today.`,
+        };
+        events = fallbackEvents;
+      }
+    }
+  }
+
+  return { scope, events, total: events.length, availableDates };
 }
 
 export async function findEventClashes(candidate: EventInput): Promise<Clash[]> {

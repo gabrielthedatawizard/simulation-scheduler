@@ -161,7 +161,7 @@ export function CionPanel({
         void send(text)
     }
 
-    const runTool = async (tool: 'summarize-today' | 'find-clashes') => {
+    const runTool = async (tool: 'summarize-today' | 'find-clashes' | 'analyze-schedule' | 'find-duplicates') => {
         setToolBusy(true)
         try {
             const res = await fetch('/api/agent/tools', {
@@ -350,8 +350,14 @@ export function CionPanel({
                             <button type="button" disabled={toolBusy} onClick={() => void runTool('find-clashes')} className={cn('h-8 cursor-pointer rounded-[8px] px-3 text-[12.5px] font-medium ring-1 ring-(--line) hover:bg-(--board) disabled:opacity-40', focusRing)}>
                                 Scan for clashes
                             </button>
+                            <button type="button" disabled={toolBusy} onClick={() => void runTool('analyze-schedule')} className={cn('h-8 cursor-pointer rounded-[8px] px-3 text-[12.5px] font-medium ring-1 ring-(--line) hover:bg-(--board) disabled:opacity-40', focusRing)}>
+                                Analyze schedule
+                            </button>
+                            <button type="button" disabled={toolBusy} onClick={() => void runTool('find-duplicates')} className={cn('h-8 cursor-pointer rounded-[8px] px-3 text-[12.5px] font-medium ring-1 ring-(--line) hover:bg-(--board) disabled:opacity-40', focusRing)}>
+                                Find duplicates
+                            </button>
                         </div>
-                        {toolText ? <p className="mt-2.5 text-[12.5px] leading-5 text-muted-foreground">{toolText}</p> : null}
+                        {toolText ? <p className="mt-2.5 text-[12.5px] leading-5 whitespace-pre-line text-muted-foreground">{toolText}</p> : null}
                     </section>
 
                     <section aria-label="Agent supervision" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">

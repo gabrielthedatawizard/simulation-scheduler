@@ -15,7 +15,9 @@ import {
   updateActivity,
 } from "./repository";
 import { eventInputSchema } from "./validation";
-import type { AuditEntry, ScheduleEvent } from "./types";
+import { analyzeSchedule } from "./analytics";
+import { querySchedule } from "./repository";
+import type { AuditEntry, ResolvedScheduleScope, ScheduleEvent, ScheduleScopeInput } from "./types";
 
 /**
  * Cion AI agent layer.
@@ -49,7 +51,7 @@ export const agentActionSchema = z.discriminatedUnion("type", [
 
 export type AgentAction = z.infer<typeof agentActionSchema>;
 
-export const agentToolSchema = z.enum(["summarize-today", "find-clashes", "find-duplicates"]);
+export const agentToolSchema = z.enum(["summarize-today", "find-clashes", "find-duplicates", "get-schedule", "analyze-schedule"]);
 export type AgentTool = z.infer<typeof agentToolSchema>;
 
 const fmtTime = (iso: string) =>
@@ -247,27 +249,132 @@ function eventLine(event: ScheduleEvent): string {
   return `${event.title} (${fmtTime(event.start)} to ${fmtTime(event.end)} UTC, ${event.status})`;
 }
 
-export async function runTool(tool: AgentTool): Promise<ToolResult> {
-  const events = await listEvents();
+export interface AgentToolOptions extends ScheduleScopeInput {
+  fallbackToLatestDay?: boolean;
+}
+
+const scopeLine = (scope: ResolvedScheduleScope) =>
+  `Scope: ${scope.label}.${scope.fallbackUsed ? ` ${scope.fallbackUsed}` : ""}`;
+
+export async function runTool(tool: AgentTool, options: AgentToolOptions = {}): Promise<ToolResult> {
   const catalog = await getCatalog();
   const teacherName = (id: string) => catalog.teachers.find((t) => t.id === id)?.name ?? id;
   const roomName = (id: string) => catalog.rooms.find((r) => r.id === id)?.name ?? id;
   const className = (id: string) => catalog.classGroups.find((c) => c.id === id)?.name ?? id;
 
-  if (tool === "summarize-today") {
-    const exams = events.filter((e) => e.kind === "exam");
-    const problems = events.filter((e) => e.status === "missed" || e.status === "at-risk");
-    const inProgress = events.filter((e) => e.status === "in-progress");
+  if (tool === "get-schedule") {
+    const queried = await querySchedule(options);
+    const limit = options.limit ?? 50;
+    const shown = queried.events.slice(0, limit);
+    const lines = shown.map(
+      (e) =>
+        `#${e.id} ${e.title} | ${e.start.slice(0, 10)} ${fmtTime(e.start)}-${fmtTime(e.end)} UTC | ${e.subject ?? "no subject"} | ${teacherName(e.teacherId)} | ${roomName(e.roomId)} | ${className(e.classGroupId)} | ${e.kind}/${e.status}`
+    );
     const text = [
-      `${events.length} scheduled items for the seeded day.`,
-      `${exams.length} exam(s): ${exams.map(eventLine).join("; ") || "none"}.`,
-      `${inProgress.length} in progress now.`,
-      `${problems.length} need attention: ${problems.map((e) => `${eventLine(e)} with ${teacherName(e.teacherId)}`).join("; ") || "none"}.`,
-    ].join(" ");
+      scopeLine(queried.scope),
+      `${queried.total} event(s) matched${queried.events.length > shown.length ? `, showing first ${shown.length}` : ""}.`,
+      queried.availableDates.length > 1
+        ? `Available scheduled dates: ${queried.availableDates.map((d) => `${d.date} (${d.count})`).join(", ")}.`
+        : "",
+      ...lines,
+    ]
+      .filter(Boolean)
+      .join("\n");
     return {
       tool,
       text,
-      data: { total: events.length, exams: exams.length, inProgress: inProgress.length, problems: problems.length },
+      data: { scope: queried.scope, total: queried.total, events: shown, availableDates: queried.availableDates },
+    };
+  }
+
+  if (tool === "analyze-schedule") {
+    const hasExplicitScope = !!(options.mode || options.date || options.from || options.to);
+    const queried = await querySchedule(
+      hasExplicitScope ? options : { ...options, mode: "week", fallbackToLatestDay: true }
+    );
+    const analysis = analyzeSchedule(queried.events, catalog);
+    const conflictLines = analysis.conflicts
+      .slice(0, 10)
+      .map((c) => `${c.resource === "classGroup" ? "Class" : c.resource} ${c.resourceName} on ${c.date}: "${c.titles[0]}" overlaps "${c.titles[1]}" (${c.overlapMinutes} min)`);
+    const workloadLines = analysis.teacherWorkload
+      .slice(0, 8)
+      .map((t) => `${t.name}: ${t.hours}h, ${t.events} event(s) (${t.exams} exam), ${t.gapCount} gap(s) totaling ${Math.round(t.gapMinutes / 60 * 10) / 10}h`);
+    const classLines = analysis.classWorkload
+      .slice(0, 5)
+      .map((c) => `${c.name}: ${c.hours}h, ${c.events} event(s), ${c.exams} exam(s)`);
+    const gapLines = analysis.teacherGaps
+      .slice(0, 5)
+      .map((g) => `${g.ownerName} on ${g.date}: ${g.gapMinutes} min between "${g.afterTitle}" and "${g.beforeTitle}"${g.roomChange ? " (room change)" : ""}`);
+    const roomLines = analysis.roomUtilization
+      .slice(0, 5)
+      .map((r) => `${r.name} (${r.block}): ${r.events} event(s), ${r.utilizationPercent}% of ${analysis.distinctDates.length} day(s) at 12h`);
+    const unusedRooms = analysis.roomUtilization.filter((r) => r.minutes === 0);
+    const subjectLines = analysis.subjectDistribution.slice(0, 8).map((s) => `${s.subject}: ${s.events} event(s), ${Math.round((s.minutes / 60) * 10) / 10}h, ${s.sharePercent}%`);
+    const violationLines = analysis.violations
+      .slice(0, 10)
+      .map((v) => `[${v.severity}] ${v.message}`);
+    const text = [
+      scopeLine(queried.scope),
+      `${analysis.totalEvents} event(s), ${Math.round((analysis.totalMinutes / 60) * 10) / 10} scheduled hours across ${analysis.distinctDates.length} date(s).`,
+      `Conflicts: ${analysis.conflicts.length} overlap(s).`,
+      ...conflictLines,
+      "Teacher workload:",
+      ...(workloadLines.length ? workloadLines : ["none"]),
+      "Class workload:",
+      ...(classLines.length ? classLines : ["none"]),
+      "Largest teacher gaps:",
+      ...(gapLines.length ? gapLines : ["none"]),
+      "Room utilization (top used):",
+      ...(roomLines.length ? roomLines : ["none"]),
+      unusedRooms.length ? `Unused rooms: ${unusedRooms.map((r) => r.name).join(", ")}.` : "Unused rooms: none.",
+      "Subject distribution:",
+      ...(subjectLines.length ? subjectLines : ["none"]),
+      "Violations:",
+      ...(violationLines.length ? violationLines : ["none"]),
+      "Recommendations:",
+      ...analysis.recommendations.map((r, i) => `${i + 1}. ${r}`),
+    ].join("\n");
+    return {
+      tool,
+      text,
+      data: { scope: queried.scope, analysis },
+    };
+  }
+
+  if (tool === "summarize-today") {
+    const explicit = !!(options.date || options.from || options.to || options.mode);
+    const queried = await querySchedule({
+      ...options,
+      mode: options.mode ?? "today",
+      fallbackToLatestDay: !explicit,
+    });
+    const scoped = queried.events;
+    const exams = scoped.filter((e) => e.kind === "exam");
+    const problems = scoped.filter((e) => e.status === "missed" || e.status === "at-risk");
+    const inProgress = scoped.filter((e) => e.status === "in-progress");
+    const datesNote =
+      queried.availableDates.length > 0
+        ? `Available scheduled dates: ${queried.availableDates.map((d) => `${d.date} (${d.count})`).join(", ")}.`
+        : "No scheduled dates exist in the dataset.";
+    const text = [
+      scopeLine(queried.scope),
+      `${scoped.length} scheduled item(s) in this scope.`,
+      `${exams.length} exam(s): ${exams.map(eventLine).join("; ") || "none"}.`,
+      `${inProgress.length} in progress.`,
+      `${problems.length} need attention: ${problems.map((e) => `${eventLine(e)} with ${teacherName(e.teacherId)}`).join("; ") || "none"}.`,
+      datesNote,
+    ].join("\n");
+    return {
+      tool,
+      text,
+      data: {
+        scope: queried.scope,
+        total: scoped.length,
+        exams: exams.length,
+        inProgress: inProgress.length,
+        problems: problems.length,
+        availableDates: queried.availableDates,
+      },
     };
   }
 
@@ -304,43 +411,53 @@ export async function runTool(tool: AgentTool): Promise<ToolResult> {
     return { tool, text, data: { duplicateGroups: groups.length, groups } };
   }
 
-  const clashes: string[] = [];
-  const sorted = [...events].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-  for (let i = 0; i < sorted.length; i++) {
-    for (let j = i + 1; j < sorted.length; j++) {
-      const a = sorted[i];
-      const b = sorted[j];
-      if (new Date(b.start).getTime() >= new Date(a.end).getTime()) break;
-      if (a.teacherId === b.teacherId) clashes.push(`Teacher ${teacherName(a.teacherId)} double-booked: "${a.title}" overlaps "${b.title}".`);
-      if (a.roomId === b.roomId) clashes.push(`Room ${roomName(a.roomId)} double-booked: "${a.title}" overlaps "${b.title}".`);
-      if (a.classGroupId === b.classGroupId) clashes.push(`Class ${className(a.classGroupId)} double-booked: "${a.title}" overlaps "${b.title}".`);
-    }
-  }
+  // find-clashes: pairwise overlaps inside the scoped set.
+  const queried = await querySchedule({ ...options, mode: options.mode ?? "all" });
+  const analysis = analyzeSchedule(queried.events, catalog);
+  const clashes = analysis.conflicts.map(
+    (c) =>
+      `${c.resource === "classGroup" ? "Class" : c.resource} ${c.resourceName} double-booked on ${c.date}: "${c.titles[0]}" overlaps "${c.titles[1]}" (${c.overlapMinutes} min).`
+  );
   const shown = clashes.slice(0, 20);
-  const text =
+  const text = [
+    scopeLine(queried.scope),
     clashes.length === 0
-      ? "No overlaps found in the current schedule."
-      : `${clashes.length} overlap(s) found. ${shown.join(" ")}${clashes.length > shown.length ? ` And ${clashes.length - shown.length} more.` : ""}`;
-  return { tool, text, data: { clashCount: clashes.length, clashes: shown } };
+      ? "No overlaps found in this scope."
+      : `${clashes.length} overlap(s) found. ${shown.join(" ")}${clashes.length > shown.length ? ` And ${clashes.length - shown.length} more.` : ""}`,
+  ].join("\n");
+  return { tool, text, data: { scope: queried.scope, clashCount: clashes.length, clashes: shown } };
 }
 
 /** Run a read-only tool and record the run in the audit trail. */
 export async function runToolAudited(
   tool: AgentTool,
-  actorName: string = AGENT_NAME
+  actorName: string = AGENT_NAME,
+  options: AgentToolOptions = {}
 ): Promise<{ result: ToolResult; activity: AuditEntry }> {
-  const result = await runTool(tool);
+  const result = await runTool(tool, options);
   const activity = await logActivity({
     actorType: "AGENT",
     actorName,
     action:
-      tool === "summarize-today" ? "RUN_TOOL_SUMMARIZE" : tool === "find-duplicates" ? "RUN_TOOL_DUPLICATE_SCAN" : "RUN_TOOL_CLASH_SCAN",
+      tool === "summarize-today"
+        ? "RUN_TOOL_SUMMARIZE"
+        : tool === "find-duplicates"
+          ? "RUN_TOOL_DUPLICATE_SCAN"
+          : tool === "get-schedule"
+            ? "RUN_TOOL_GET_SCHEDULE"
+            : tool === "analyze-schedule"
+              ? "RUN_TOOL_ANALYZE_SCHEDULE"
+              : "RUN_TOOL_CLASH_SCAN",
     summary:
       tool === "summarize-today"
-        ? "Summarized today's schedule"
+        ? "Summarized the requested schedule scope"
         : tool === "find-duplicates"
           ? "Scanned the catalog for duplicates"
-          : "Scanned the schedule for overlaps",
+          : tool === "get-schedule"
+            ? "Retrieved scoped schedule data"
+            : tool === "analyze-schedule"
+              ? "Analyzed the scoped schedule (workload, gaps, rooms, subjects)"
+              : "Scanned the schedule for overlaps",
     result: result.text,
     status: "EXECUTED",
   });

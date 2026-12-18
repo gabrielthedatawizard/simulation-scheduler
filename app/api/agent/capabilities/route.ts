@@ -42,6 +42,8 @@ export function GET() {
     tools: [
       { name: "summarize_today", scope: "read" },
       { name: "find_clashes", scope: "read" },
+      { name: "get_schedule", scope: "read" },
+      { name: "analyze_schedule", scope: "read" },
       { name: "list_teachers", scope: "read" },
       { name: "list_lessons", scope: "read" },
       { name: "list_activity", scope: "read" },

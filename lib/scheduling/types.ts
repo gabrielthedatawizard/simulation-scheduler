@@ -101,6 +101,40 @@ export interface ScheduleEvent {
   note?: string;
 }
 
+/**
+ * Scope for schedule retrieval and analysis.
+ * Dates are YYYY-MM-DD calendar dates interpreted in UTC, matching how
+ * event timestamps are stored. `from`/`to` accept ISO datetimes or dates.
+ */
+export interface ScheduleScopeInput {
+  mode?: "today" | "date" | "week" | "range" | "term" | "latest-day" | "all";
+  date?: string;
+  from?: string;
+  to?: string;
+  teacherId?: string;
+  classGroupId?: string;
+  roomId?: string;
+  subject?: string;
+  kind?: EventKind;
+  limit?: number;
+}
+
+export interface ResolvedScheduleScope {
+  mode: string;
+  anchorDate: string;
+  from?: string;
+  toExclusive?: string;
+  label: string;
+  fallbackUsed?: string;
+}
+
+export interface ScheduleQueryResult {
+  scope: ResolvedScheduleScope;
+  events: ScheduleEvent[];
+  total: number;
+  availableDates: { date: string; count: number }[];
+}
+
 export type ClashResource = "teacher" | "room" | "classGroup";
 
 export interface Clash {

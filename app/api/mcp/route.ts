@@ -3,8 +3,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { authenticateAgent, hasScope, type AgentScope, type AuthenticatedAgent } from "@/lib/scheduling/agent-clients";
 import { proposeAction, runToolAudited } from "@/lib/scheduling/agent";
-import { getActivityById, getAgentStats, getCatalog, listActivity, listEvents } from "@/lib/scheduling/repository";
-import { eventInputSchema } from "@/lib/scheduling/validation";
+import { getActivityById, getAgentStats, getCatalog, listActivity, querySchedule } from "@/lib/scheduling/repository";
+import { eventInputSchema, scheduleScopeSchema } from "@/lib/scheduling/validation";
 
 /**
  * MCP endpoint for external agents (stateless streamable HTTP).
@@ -31,22 +31,56 @@ function createMcpServer(agent: AuthenticatedAgent): McpServer {
 
   server.registerTool(
     "summarize_today",
-    { title: "Summarize today", description: "Summarize the seeded timetable day: totals, exams, in-progress items, and problems.", inputSchema: z.object({}) },
-    async () => {
+    {
+      title: "Summarize a date scope",
+      description: "Summarize one date scope: totals, exams, in-progress items, and problems. Pass date (YYYY-MM-DD) or mode; with no scope it defaults to today (UTC) and honestly falls back to the latest scheduled day, saying so in the result.",
+      inputSchema: scheduleScopeSchema,
+    },
+    async (options) => {
       const deniedResult = denied(agent, "read");
       if (deniedResult) return deniedResult;
-      const { result } = await runToolAudited("summarize-today", agent.name);
+      const { result } = await runToolAudited("summarize-today", agent.name, options);
       return textResult(result.text);
     }
   );
 
   server.registerTool(
     "find_clashes",
-    { title: "Find clashes", description: "Scan all scheduled items for double-booked teachers, rooms, or classes.", inputSchema: z.object({}) },
-    async () => {
+    { title: "Find clashes", description: "Scan a schedule scope for double-booked teachers, rooms, or classes. Defaults to all events.", inputSchema: scheduleScopeSchema },
+    async (options) => {
       const deniedResult = denied(agent, "read");
       if (deniedResult) return deniedResult;
-      const { result } = await runToolAudited("find-clashes", agent.name);
+      const { result } = await runToolAudited("find-clashes", agent.name, options);
+      return textResult(result.text);
+    }
+  );
+
+  server.registerTool(
+    "get_schedule",
+    {
+      title: "Get scoped schedule",
+      description: "Retrieve events for an explicit scope: mode today|date|week|range|term|latest-day|all, optional date/from/to, and teacherId, classGroupId, roomId, subject, kind filters. Returns scope metadata, available dates, and matching events with ids.",
+      inputSchema: scheduleScopeSchema,
+    },
+    async (options) => {
+      const deniedResult = denied(agent, "read");
+      if (deniedResult) return deniedResult;
+      const { result } = await runToolAudited("get-schedule", agent.name, options);
+      return textResult(JSON.stringify(result.data, null, 2));
+    }
+  );
+
+  server.registerTool(
+    "analyze_schedule",
+    {
+      title: "Analyze schedule",
+      description: "Deterministic analysis of a scoped timetable: overlaps, teacher and class workload, idle gaps, room utilization, subject distribution, day distribution, violations, and evidence-based recommendations. Defaults to the week of the given date, falling back to the latest scheduled day with an explicit note.",
+      inputSchema: scheduleScopeSchema,
+    },
+    async (options) => {
+      const deniedResult = denied(agent, "read");
+      if (deniedResult) return deniedResult;
+      const { result } = await runToolAudited("analyze-schedule", agent.name, options);
       return textResult(result.text);
     }
   );
@@ -66,14 +100,14 @@ function createMcpServer(agent: AuthenticatedAgent): McpServer {
     "list_lessons",
     {
       title: "List lessons",
-      description: "List scheduled lessons and exams. Optional kind filter: teaching, exam, meeting, or other.",
-      inputSchema: z.object({ kind: z.enum(["teaching", "exam", "meeting", "other"]).optional() }),
+      description: "List scheduled lessons and exams for a scope (mode, date, range, or filters including kind). Returns scope metadata plus events.",
+      inputSchema: scheduleScopeSchema,
     },
-    async ({ kind }) => {
+    async (options) => {
       const deniedResult = denied(agent, "read");
       if (deniedResult) return deniedResult;
-      const events = await listEvents(kind ?? null);
-      return textResult(JSON.stringify(events, null, 2));
+      const queried = await querySchedule(options);
+      return textResult(JSON.stringify({ scope: queried.scope, total: queried.total, events: queried.events, availableDates: queried.availableDates }, null, 2));
     }
   );
 

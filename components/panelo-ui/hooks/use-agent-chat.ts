@@ -10,8 +10,9 @@ type Step = AgentStep
 
 export type AgentChatEntry = { role: 'user'; text: string } | { role: 'assistant'; text: string; error?: boolean } | { role: 'step'; text: string; ok: boolean }
 
-// ponytail: a hard stop on tool round trips per request; raise it for long multi-screen tasks.
-const MAX_TURNS = 8
+// ponytail: a hard stop on tool round trips per request; raised so multi-stage
+// retrieve, analyze, verify, propose tasks can finish instead of truncating.
+const MAX_TURNS = 14
 
 /** A step in plain words for the activity log, like "Set Search workflows to slack". */
 function describe({ ref, action, args = [] }: Step) {

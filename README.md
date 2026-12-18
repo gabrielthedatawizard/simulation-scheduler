@@ -120,9 +120,30 @@ Cion panel unless the client holds the approve scope. The legacy shared
 `AGENT_SECRET` still works and maps to the built-in Cion AI identity with
 read and propose scopes.
 
-Tools: `summarize_today`, `find_clashes`, `list_teachers`, `list_lessons`,
-`list_activity`, `get_proposal`, `propose_lesson`, `propose_teacher`,
-`propose_delete_lesson`.
+Tools: `summarize_today`, `find_clashes`, `get_schedule`, `analyze_schedule`,
+`list_teachers`, `list_lessons`, `list_activity`, `get_proposal`,
+`find_duplicates`, `get_agent_stats`, `propose_lesson`, `propose_teacher`,
+`propose_delete_lesson`, `propose_delete_teacher`.
+
+### Data and analytical intelligence
+
+Schedule tools are scoped explicitly instead of assuming "today" means the
+whole stored dataset. `get_schedule` retrieves events for a mode (`today`,
+`date`, `week`, `range`, `term`, `latest-day`, or `all`), a YYYY-MM-DD date
+or range, and optional teacher, class, room, subject, and kind filters,
+always returning the resolved scope plus the available scheduled dates.
+Dates are UTC calendar dates; a `to` date is inclusive, a `to` datetime is
+exclusive. When a today-scoped summary finds no stored events for the
+requested date, it falls back to the latest scheduled day and labels that
+fallback in the result instead of calling it today. `analyze_schedule`
+runs deterministic algorithms over the scoped set: pairwise overlaps,
+teacher and class workload, idle gaps, room utilization against the
+07:00 to 19:00 school day, subject distribution, day distribution,
+timeline density, violations (overlaps, outside hours, long days, long
+gaps), and evidence-based recommendations. The model interprets those
+findings; it does not recount them. Chat reasoning allows multi-stage
+retrieve, analyze, verify, and propose flows within a larger step budget,
+and detailed structured answers for analysis questions.
 
 ### Supervision and reliability
 
