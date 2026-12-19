@@ -3,7 +3,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { authenticateAgent, hasScope, type AgentScope, type AuthenticatedAgent } from "@/lib/scheduling/agent-clients";
 import { proposeAction, runToolAudited } from "@/lib/scheduling/agent";
-import { getActivityById, getAgentStats, getCatalog, listActivity, querySchedule } from "@/lib/scheduling/repository";
+import { SolverInfeasibleError, SolverNotConfiguredError, generateScheduleProposal } from "@/lib/scheduling/solver";
+import { getActivityById, getAgentStats, getCatalog, getTermConfig, listActivity, listAvailability, listRequirements, querySchedule } from "@/lib/scheduling/repository";
 import { eventInputSchema, scheduleScopeSchema } from "@/lib/scheduling/validation";
 
 /**
@@ -205,6 +206,39 @@ function createMcpServer(agent: AuthenticatedAgent): McpServer {
       const deniedResult = denied(agent, "read");
       if (deniedResult) return deniedResult;
       return textResult(JSON.stringify(await getAgentStats(), null, 2));
+    }
+  );
+
+  server.registerTool(
+    "list_requirements",
+    { title: "List schedule inputs", description: "List term day config, lesson requirements, and teacher availability used by the solver.", inputSchema: z.object({}) },
+    async () => {
+      const deniedResult = denied(agent, "read");
+      if (deniedResult) return deniedResult;
+      const [termConfig, requirements, availability] = await Promise.all([getTermConfig(), listRequirements(), listAvailability()]);
+      return textResult(JSON.stringify({ termConfig, requirements, availability }, null, 2));
+    }
+  );
+
+  server.registerTool(
+    "generate_schedule",
+    {
+      title: "Generate week schedule",
+      description: "Ask the OR-Tools solver to place one week of lessons from the stored requirements. The result becomes one batch proposal awaiting human approval; nothing is saved until approved. Optional weekStart as YYYY-MM-DD.",
+      inputSchema: z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+    },
+    async ({ weekStart }) => {
+      const deniedResult = denied(agent, "propose");
+      if (deniedResult) return deniedResult;
+      try {
+        const activity = await generateScheduleProposal(agent.name, weekStart);
+        return textResult(`Proposal recorded. ${activity.summary} Status: PROPOSED. A human must approve it in the Cion panel. Proposal id: ${activity.id}`);
+      } catch (error) {
+        if (error instanceof SolverNotConfiguredError || error instanceof SolverInfeasibleError) {
+          return textResult(error.message, true);
+        }
+        return textResult(error instanceof Error ? error.message : "Schedule generation failed.", true);
+      }
     }
   );
 

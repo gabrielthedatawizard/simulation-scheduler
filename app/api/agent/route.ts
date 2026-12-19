@@ -4,6 +4,7 @@ import { APICallError, generateText, jsonSchema, LoadAPIKeyError, stepCountIs, t
 import { z } from 'zod'
 
 import { agentActionSchema, proposeAction, runToolAudited } from '@/lib/scheduling/agent'
+import { SolverInfeasibleError, SolverNotConfiguredError, generateScheduleProposal } from '@/lib/scheduling/solver'
 import { scheduleScopeSchema } from '@/lib/scheduling/validation'
 
 // The model plans; the browser runs each snapshot/act/query call against the real components
@@ -12,7 +13,7 @@ import { scheduleScopeSchema } from '@/lib/scheduling/validation'
 // to the browser. propose_change and run_read_tool are the exception: they execute here on the
 // server (gated by human approval for mutations) and their tool calls are filtered out of the
 // browser round-trip below.
-const SERVER_TOOL_NAMES = new Set(['propose_change', 'run_read_tool'])
+const SERVER_TOOL_NAMES = new Set(['propose_change', 'run_read_tool', 'generate_schedule'])
 
 const serverTools = {
     propose_change: tool({
@@ -41,6 +42,21 @@ const serverTools = {
             return { text: result.text }
         },
     }),
+    generate_schedule: tool({
+        description: 'Generate a full week of lesson placements with the OR-Tools solver, covering every requirement in Manage (Schedule inputs). Returns a batch proposal awaiting human approval; nothing is saved until the person approves it. Optional weekStart as YYYY-MM-DD (Monday of the week to fill); defaults to the week of the latest scheduled day.',
+        inputSchema: z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }),
+        execute: async ({ weekStart }) => {
+            try {
+                const activity = await generateScheduleProposal('Cion AI', weekStart)
+                return { status: activity.status, summary: activity.summary, message: 'Solver placements recorded as one proposal awaiting human approval in the Cion panel.' }
+            } catch (error) {
+                if (error instanceof SolverNotConfiguredError || error instanceof SolverInfeasibleError) {
+                    return { status: 'unavailable', message: error.message }
+                }
+                return { status: 'error', message: error instanceof Error ? error.message : 'Schedule generation failed.' }
+            }
+        },
+    }),
 }
 
 const tools = {
@@ -65,6 +81,7 @@ const system = `You operate SimSchedule, a school timetable board, through tools
 - Analysis workflow: retrieve with get-schedule, compute with analyze-schedule, verify names and ids from tool output, then propose. State the scope and dates covered, compare numbers (heaviest versus lightest load), separate verified findings from recommendations, and cite teacher, room, class, date, and minutes as evidence. When recommending workload rebalancing, always move work from the heaviest-loaded teacher toward lighter-loaded ones, never the reverse, and check subject fit before suggesting any specific move.
 - Stored dates are UTC calendar dates; the board heading shows the viewer local date and seeded lessons display by time of day. If a tool reports a fallback scope, state plainly which dates the numbers cover instead of calling them today.
 - Duplicate cleanup: run find-duplicates first, report exactly what it found, then propose_delete_teacher for extras beyond the first id. Never send the person to Manage to delete when a proposal can do it after approval.
+- Generating or optimizing a whole week: use generate_schedule instead of hand-placing lessons one by one. Report how many lessons the proposal contains and that it awaits approval. If the solver reports infeasible, explain which constraint area to relax (availability, rooms, or lessons per week) based on recent analysis.
 - Registered teachers appear in By teacher view even with no lessons (empty row, 0.0 h). Never invent disabled views or reasons. If you cannot confirm something from tool output, say so and point to Manage for the underlying records.
 - Always finish by stating the outcome. On failure say what did not happen, that no changes were made, and name the reliable alternative. Never end on a tool call without telling the person the result, and never claim a change happened without tool proof.`
 

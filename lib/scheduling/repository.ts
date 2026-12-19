@@ -3,11 +3,14 @@ import { prisma } from "@/lib/prisma";
 import { findClashes } from "./clash";
 import {
   auditEntries as memoryAudit,
+  availability as memoryAvailability,
   classGroups as memoryClassGroups,
   events as memoryEvents,
+  requirements as memoryRequirements,
   rooms as memoryRooms,
   subjects as memorySubjects,
   teachers as memoryTeachers,
+  termConfig as memoryTermConfig,
 } from "./store";
 import type {
   AgentStats,
@@ -20,10 +23,14 @@ import type {
   ResolvedScheduleScope,
   Room,
   ScheduleEvent,
+  LessonRequirement,
+  RequirementView,
   ScheduleQueryResult,
   ScheduleScopeInput,
   Subject,
   Teacher,
+  TeacherAvailability,
+  TermConfig,
 } from "./types";
 import type { EventInput } from "./validation";
 
@@ -188,8 +195,8 @@ async function getCatalogDb(): Promise<Catalog> {
       avatar: t.avatar ?? undefined,
       calledOut: t.calledOut,
     })),
-    rooms: rooms.map((r) => ({ id: r.id, name: r.name, block: r.block, capacity: r.capacity ?? undefined })),
-    classGroups: classGroups.map((g) => ({ id: g.id, name: g.name, level: g.level ?? undefined })),
+    rooms: rooms.map((r) => ({ id: r.id, name: r.name, block: r.block, capacity: r.capacity ?? undefined, roomType: r.roomType })),
+    classGroups: classGroups.map((g) => ({ id: g.id, name: g.name, level: g.level ?? undefined, size: g.size ?? undefined })),
     subjects: subjects.map((s) => ({ id: s.id, name: s.name, code: s.code ?? undefined })),
   };
 }
@@ -694,6 +701,236 @@ export async function deleteSubject(id: string): Promise<void> {
   }
   const index = memorySubjects.findIndex((s) => s.id === id);
   if (index >= 0) memorySubjects.splice(index, 1);
+}
+
+/* ------------------------------ Solver inputs ------------------------------ */
+
+export async function getTermConfig(): Promise<TermConfig> {
+  if (getStorageBackend() === "postgres") {
+    const term = await prisma.term.findFirst({
+      orderBy: { startsAt: "desc" },
+      select: { id: true, dayStartMinutes: true, dayEndMinutes: true, periodMinutes: true },
+    });
+    if (term) return term;
+  }
+  return { ...memoryTermConfig };
+}
+
+export async function updateTermConfig(input: TermConfig): Promise<TermConfig> {
+  if (getStorageBackend() === "postgres") {
+    const term = await prisma.term.findFirst({ orderBy: { startsAt: "desc" }, select: { id: true } });
+    if (!term) throw new Error("No term exists yet. Run the database seed first.");
+    const updated = await prisma.term.update({
+      where: { id: term.id },
+      data: {
+        dayStartMinutes: input.dayStartMinutes,
+        dayEndMinutes: input.dayEndMinutes,
+        periodMinutes: input.periodMinutes,
+      },
+      select: { id: true, dayStartMinutes: true, dayEndMinutes: true, periodMinutes: true },
+    });
+    return updated;
+  }
+  Object.assign(memoryTermConfig, input);
+  return { ...memoryTermConfig };
+}
+
+function toRequirementView(
+  row: LessonRequirement,
+  names: { subjectName?: string; teacherName?: string; className?: string }
+): RequirementView {
+  return { ...row, ...names };
+}
+
+export async function listRequirements(): Promise<RequirementView[]> {
+  if (getStorageBackend() === "postgres") {
+    const rows = await prisma.lessonRequirement.findMany({
+      include: { subject: { select: { name: true } }, teacher: { select: { name: true } }, classGroup: { select: { name: true } } },
+      orderBy: [{ classGroupId: "asc" }, { subjectId: "asc" }],
+    });
+    return rows.map((r) =>
+      toRequirementView(
+        {
+          id: r.id,
+          termId: r.termId,
+          classGroupId: r.classGroupId,
+          subjectId: r.subjectId ?? undefined,
+          teacherId: r.teacherId ?? undefined,
+          kind: r.kind.toLowerCase() as LessonRequirement["kind"],
+          lessonsPerWeek: r.lessonsPerWeek,
+          durationMinutes: r.durationMinutes,
+        },
+        { subjectName: r.subject?.name, teacherName: r.teacher?.name, className: r.classGroup.name }
+      )
+    );
+  }
+  return memoryRequirements.map((r) =>
+    toRequirementView(r, {
+      subjectName: memorySubjects.find((s) => s.id === r.subjectId)?.name,
+      teacherName: memoryTeachers.find((t) => t.id === r.teacherId)?.name,
+      className: memoryClassGroups.find((c) => c.id === r.classGroupId)?.name,
+    })
+  );
+}
+
+export async function createRequirement(
+  input: Omit<LessonRequirement, "id" | "termId"> & { termId?: string }
+): Promise<RequirementView> {
+  if (getStorageBackend() === "postgres") {
+    const termId = input.termId ?? (await getTermConfig()).termId;
+    if (!termId) throw new Error("No term exists yet. Run the database seed first.");
+    const row = await prisma.lessonRequirement.create({
+      data: {
+        termId,
+        classGroupId: input.classGroupId,
+        subjectId: input.subjectId ?? null,
+        teacherId: input.teacherId ?? null,
+        kind: input.kind.toUpperCase() as "TEACHING" | "EXAM" | "MEETING" | "OTHER",
+        lessonsPerWeek: input.lessonsPerWeek,
+        durationMinutes: input.durationMinutes,
+      },
+      include: { subject: { select: { name: true } }, teacher: { select: { name: true } }, classGroup: { select: { name: true } } },
+    });
+    return toRequirementView(
+      {
+        id: row.id,
+        termId: row.termId,
+        classGroupId: row.classGroupId,
+        subjectId: row.subjectId ?? undefined,
+        teacherId: row.teacherId ?? undefined,
+        kind: row.kind.toLowerCase() as LessonRequirement["kind"],
+        lessonsPerWeek: row.lessonsPerWeek,
+        durationMinutes: row.durationMinutes,
+      },
+      { subjectName: row.subject?.name, teacherName: row.teacher?.name, className: row.classGroup.name }
+    );
+  }
+  const created: LessonRequirement = {
+    id: `req-${Date.now().toString(36)}`,
+    termId: input.termId ?? "term-1",
+    classGroupId: input.classGroupId,
+    subjectId: input.subjectId,
+    teacherId: input.teacherId,
+    kind: input.kind,
+    lessonsPerWeek: input.lessonsPerWeek,
+    durationMinutes: input.durationMinutes,
+  };
+  memoryRequirements.push(created);
+  return toRequirementView(created, {
+    subjectName: memorySubjects.find((s) => s.id === created.subjectId)?.name,
+    teacherName: memoryTeachers.find((t) => t.id === created.teacherId)?.name,
+    className: memoryClassGroups.find((c) => c.id === created.classGroupId)?.name,
+  });
+}
+
+export async function deleteRequirement(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    await prisma.lessonRequirement.delete({ where: { id } });
+    return;
+  }
+  const index = memoryRequirements.findIndex((r) => r.id === id);
+  if (index >= 0) memoryRequirements.splice(index, 1);
+}
+
+export async function listAvailability(): Promise<TeacherAvailability[]> {
+  if (getStorageBackend() === "postgres") {
+    return prisma.teacherAvailability.findMany({ orderBy: [{ teacherId: "asc" }, { weekday: "asc" }, { startMinute: "asc" }] });
+  }
+  return [...memoryAvailability];
+}
+
+export async function createAvailability(
+  input: Omit<TeacherAvailability, "id">
+): Promise<TeacherAvailability> {
+  if (getStorageBackend() === "postgres") {
+    return prisma.teacherAvailability.create({ data: input });
+  }
+  const created: TeacherAvailability = { id: `av-${Date.now().toString(36)}`, ...input };
+  memoryAvailability.push(created);
+  return created;
+}
+
+export async function deleteAvailability(id: string): Promise<void> {
+  if (getStorageBackend() === "postgres") {
+    await prisma.teacherAvailability.delete({ where: { id } });
+    return;
+  }
+  const index = memoryAvailability.findIndex((a) => a.id === id);
+  if (index >= 0) memoryAvailability.splice(index, 1);
+}
+
+/* ------------------------------ Batch creation ------------------------------ */
+
+export type BatchCreateResult = { events: ScheduleEvent[] } | { clashes: Clash[] };
+
+export async function createEventsBatch(inputs: EventInput[]): Promise<BatchCreateResult> {
+  if (inputs.length === 0) return { events: [] };
+
+  if (getStorageBackend() === "postgres") {
+    const accepted: ScheduleEvent[] = [];
+    const allClashes: Clash[] = [];
+    for (let i = 0; i < inputs.length; i++) {
+      const input = inputs[i];
+      allClashes.push(...(await findClashesDb(input)));
+      allClashes.push(...findClashes(input, accepted));
+      accepted.push({ ...input, id: `batch-${i}`, status: "confirmed" });
+    }
+    if (allClashes.length > 0) return { clashes: allClashes };
+
+    const termId = await resolveTermId(new Date(inputs[0].start), new Date(inputs[0].end));
+    try {
+      const created = await prisma.$transaction(async (tx) => {
+        const results: ScheduleEvent[] = [];
+        for (const input of inputs) {
+          let subjectId: string | undefined;
+          if (input.subject) {
+            const subject =
+              (await tx.subject.findFirst({ where: { name: input.subject } })) ??
+              (await tx.subject.create({ data: { name: input.subject } }));
+            subjectId = subject.id;
+          }
+          const row = await tx.scheduleEvent.create({
+            data: {
+              termId,
+              kind: KIND_TO_DB[input.kind],
+              status: STATUS_TO_DB.confirmed,
+              title: input.title,
+              subjectId,
+              teacherId: input.teacherId,
+              roomId: input.roomId,
+              classGroupId: input.classGroupId,
+              startsAt: new Date(input.start),
+              endsAt: new Date(input.end),
+            },
+            include: eventInclude,
+          });
+          results.push(toApiEvent(row));
+        }
+        return results;
+      });
+      return { events: created };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/no_teacher_overlap|no_room_overlap|conflicting key value/i.test(message)) {
+        const clashes: Clash[] = [];
+        for (const input of inputs) clashes.push(...(await findClashesDb(input)));
+        return { clashes: clashes.length ? clashes : [{ resource: "teacher", eventId: inputs[0].teacherId, message: "A database overlap constraint rejected the batch." }] };
+      }
+      throw error;
+    }
+  }
+
+  const snapshotLength = memoryEvents.length;
+  const created: ScheduleEvent[] = [];
+  for (const input of inputs) {
+    const result = createEventMemory(input);
+    if ("clashes" in result) {
+      memoryEvents.length = snapshotLength;
+      return { clashes: result.clashes };
+    }
+    created.push(result.event);
+  }
+  return { events: created };
 }
 
 /* ------------------------------- Agent supervision --------------------------- */

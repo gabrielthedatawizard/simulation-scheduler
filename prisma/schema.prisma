@@ -54,19 +54,25 @@ model Term {
   name      String // e.g. "2026/27 Term 1"
   startsAt  DateTime
   endsAt    DateTime
+  dayStartMinutes Int      @default(420)
+  dayEndMinutes   Int      @default(1140)
+  periodMinutes   Int      @default(60)
   events    ScheduleEvent[]
+  requirements LessonRequirement[]
 
   @@index([schoolId])
 }
 
 model Teacher {
-  id         String          @id @default(cuid())
-  name       String
-  department String
-  homeBlock  String          @default("Main Block")
-  avatar     String?
-  calledOut  String?
-  events     ScheduleEvent[]
+  id           String                @id @default(cuid())
+  name         String
+  department   String
+  homeBlock    String                @default("Main Block")
+  avatar       String?
+  calledOut    String?
+  events       ScheduleEvent[]
+  requirements LessonRequirement[]
+  availability TeacherAvailability[]
 
   @@index([department])
 }
@@ -76,21 +82,60 @@ model Room {
   name     String
   block    String
   capacity Int?
+  roomType String          @default("Standard")
   events   ScheduleEvent[]
 }
 
 model ClassGroup {
-  id     String          @id @default(cuid())
-  name   String // e.g. "Form 3A"
-  level  String?
-  events ScheduleEvent[]
+  id           String              @id @default(cuid())
+  name         String // e.g. "Form 3A"
+  level        String?
+  size         Int?
+  events       ScheduleEvent[]
+  requirements LessonRequirement[]
 }
 
 model Subject {
-  id     String          @id @default(cuid())
-  name   String
-  code   String?         @unique
-  events ScheduleEvent[]
+  id           String              @id @default(cuid())
+  name         String
+  code         String?             @unique
+  events       ScheduleEvent[]
+  requirements LessonRequirement[]
+}
+
+/// How many lessons of a subject a class needs in a week (solver input).
+model LessonRequirement {
+  id              String     @id @default(cuid())
+  termId          String
+  term            Term       @relation(fields: [termId], references: [id], onDelete: Cascade)
+  classGroupId    String
+  classGroup      ClassGroup @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  subjectId       String?
+  subject         Subject?   @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  teacherId       String?
+  teacher         Teacher?   @relation(fields: [teacherId], references: [id], onDelete: SetNull)
+  kind            EventKind  @default(TEACHING)
+  lessonsPerWeek  Int
+  durationMinutes Int        @default(60)
+  createdAt       DateTime   @default(now())
+
+  @@index([termId, classGroupId])
+  @@index([subjectId])
+  @@index([teacherId])
+}
+
+/// Weekly availability window for a teacher. weekday: 0 Monday to 6 Sunday.
+model TeacherAvailability {
+  id          String   @id @default(cuid())
+  teacherId   String
+  teacher     Teacher  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  weekday     Int
+  startMinute Int
+  endMinute   Int
+  createdAt   DateTime @default(now())
+
+  @@unique([teacherId, weekday, startMinute, endMinute])
+  @@index([teacherId, weekday])
 }
 
 /// A lesson, exam paper, meeting or other scheduled item.

@@ -1,4 +1,4 @@
-import type { AuditEntry, ClassGroup, Room, ScheduleEvent, Subject, Teacher } from "./types";
+import type { AuditEntry, ClassGroup, LessonRequirement, Room, ScheduleEvent, Subject, Teacher, TeacherAvailability, TermConfig } from "./types";
 
 /**
  * Demo data layer (Phase 1).
@@ -17,10 +17,10 @@ export const teachers: Teacher[] = [
 ];
 
 export const rooms: Room[] = [
-  { id: "r-main-12", name: "Main Block B12", block: "Main Block", capacity: 40 },
-  { id: "r-sci-1", name: "Science Lab 1", block: "Science Block", capacity: 30 },
-  { id: "r-main-20", name: "Main Block B20", block: "Main Block", capacity: 35 },
-  { id: "r-hall", name: "Main Hall", block: "Main Block", capacity: 300 },
+  { id: "r-main-12", name: "Room B12", block: "Main Block", capacity: 40, roomType: "Standard" },
+  { id: "r-sci-1", name: "Science Lab 1", block: "Science Block", capacity: 30, roomType: "Lab" },
+  { id: "r-main-20", name: "Room B20", block: "Main Block", capacity: 35, roomType: "Standard" },
+  { id: "r-hall", name: "Main Hall", block: "Main Block", capacity: 300, roomType: "Hall" },
 ];
 
 export const subjects: Subject[] = [
@@ -41,10 +41,21 @@ export const subjects: Subject[] = [
 /** In-memory audit trail used only when DATABASE_URL is not configured. */
 export const auditEntries: AuditEntry[] = [];
 
+/** Solver inputs for the memory backend, derived from the seed events below. */
+export const requirements: LessonRequirement[] = [
+  { id: "req-1", termId: "term-1", classGroupId: "c-form3a", subjectId: "s-maths", teacherId: "t-maths-1", kind: "teaching", lessonsPerWeek: 1, durationMinutes: 90 },
+  { id: "req-2", termId: "term-1", classGroupId: "c-form4b", subjectId: "s-biology", teacherId: "t-bio-1", kind: "exam", lessonsPerWeek: 1, durationMinutes: 120 },
+  { id: "req-3", termId: "term-1", classGroupId: "c-form2c", subjectId: "s-english", teacherId: "t-eng-1", kind: "teaching", lessonsPerWeek: 1, durationMinutes: 90 },
+];
+
+export const availability: TeacherAvailability[] = [];
+
+export const termConfig: TermConfig = { termId: "term-1", dayStartMinutes: 420, dayEndMinutes: 1140, periodMinutes: 60 };
+
 export const classGroups: ClassGroup[] = [
-  { id: "c-form3a", name: "Form 3A", level: "Form 3" },
-  { id: "c-form4b", name: "Form 4B", level: "Form 4" },
-  { id: "c-form2c", name: "Form 2C", level: "Form 2" },
+  { id: "c-form3a", name: "Form 3A", level: "Form 3", size: 35 },
+  { id: "c-form4b", name: "Form 4B", level: "Form 4", size: 32 },
+  { id: "c-form2c", name: "Form 2C", level: "Form 2", size: 30 },
 ];
 
 /** Seed week: Monday 5 Oct 2026 (mirrors the Panelo board's demo day). */

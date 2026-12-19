@@ -17,6 +17,7 @@ export interface Room {
   /** Building / block, e.g. "Science Block". */
   block: string;
   capacity?: number;
+  roomType?: string;
 }
 
 export interface ClassGroup {
@@ -24,12 +25,46 @@ export interface ClassGroup {
   /** e.g. "Form 3A" */
   name: string;
   level?: string;
+  size?: number;
 }
 
 export interface Subject {
   id: string;
   name: string;
   code?: string;
+}
+
+export interface LessonRequirement {
+  id: string;
+  termId: string;
+  classGroupId: string;
+  subjectId?: string;
+  teacherId?: string;
+  kind: EventKind;
+  lessonsPerWeek: number;
+  durationMinutes: number;
+}
+
+export interface RequirementView extends LessonRequirement {
+  subjectName?: string;
+  teacherName?: string;
+  className?: string;
+}
+
+export interface TeacherAvailability {
+  id: string;
+  teacherId: string;
+  /** 0 Monday to 6 Sunday. */
+  weekday: number;
+  startMinute: number;
+  endMinute: number;
+}
+
+export interface TermConfig {
+  termId?: string;
+  dayStartMinutes: number;
+  dayEndMinutes: number;
+  periodMinutes: number;
 }
 
 /** Full catalog payload served by GET /api/catalog. */

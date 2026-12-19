@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   createEvent,
+  createEventsBatch,
   createTeacher,
   deleteEvent,
   deleteTeacher,
@@ -47,6 +48,7 @@ export const agentActionSchema = z.discriminatedUnion("type", [
     }),
   }),
   z.object({ type: z.literal("DELETE_TEACHER"), teacherId: z.string().min(1) }),
+  z.object({ type: z.literal("CREATE_EVENTS"), events: z.array(eventInputSchema).min(1).max(200) }),
 ]);
 
 export type AgentAction = z.infer<typeof agentActionSchema>;
@@ -71,6 +73,16 @@ export async function proposeAction(action: AgentAction, actorName: string = AGE
     if (clashes.length > 0) {
       clashNote = ` Warning: ${clashes.map((c) => c.message).join("; ")}.`;
     }
+  } else if (action.type === "CREATE_EVENTS") {
+    const dates = action.events.map((e) => e.start.slice(0, 10)).sort();
+    summary = `Create ${action.events.length} lessons from ${dates[0]} to ${dates[dates.length - 1]}`;
+    const warnings: string[] = [];
+    for (const event of action.events) {
+      for (const clash of await findEventClashes(event)) {
+        if (warnings.length < 3) warnings.push(clash.message);
+      }
+    }
+    if (warnings.length > 0) clashNote = ` Warning: ${warnings.join("; ")}.`;
   } else if (action.type === "CREATE_TEACHER") {
     summary = `Register teacher "${action.teacher.name}" for ${action.teacher.department} (${action.teacher.homeBlock})`;
     const catalog = await getCatalog();
@@ -133,6 +145,33 @@ export async function decideProposal(
   }
 
   const action = payload.data;
+  if (action.type === "CREATE_EVENTS") {
+    const result = await createEventsBatch(action.events);
+    if ("clashes" in result) {
+      const updated = await updateActivity(id, {
+        status: "FAILED",
+        decidedBy,
+        decidedAt: now,
+        result: `Batch clash check failed: ${result.clashes.slice(0, 5).map((c) => c.message).join("; ")}`,
+      });
+      if (!updated) throw new ProposalError("Activity entry not found.", 404);
+      return updated;
+    }
+    const present = new Set((await listEvents()).map((e) => e.id));
+    const allPresent = result.events.every((e) => present.has(e.id));
+    const updated = await updateActivity(id, {
+      status: allPresent ? "EXECUTED" : "FAILED",
+      decidedBy,
+      decidedAt: now,
+      entityId: result.events[0]?.id,
+      result: allPresent
+        ? `Created ${result.events.length} lessons. Verified: all present in the schedule.`
+        : `Execution reported success but verification failed: not all ${result.events.length} lessons are present in the schedule.`,
+    });
+    if (!updated) throw new ProposalError("Activity entry not found.", 404);
+    return updated;
+  }
+
   if (action.type === "CREATE_EVENT") {
     const result = await createEvent(action.event);
     if ("clashes" in result) {

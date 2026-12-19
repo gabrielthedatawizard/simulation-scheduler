@@ -2,9 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import type { AgentClientPublic } from "@/lib/scheduling/agent-clients";
-import type { Catalog } from "@/lib/scheduling/types";
+import type { Catalog, LessonRequirement, TeacherAvailability, TermConfig } from "@/lib/scheduling/types";
 
-type Tab = "teachers" | "rooms" | "classGroups" | "subjects" | "agents";
+type Tab = "teachers" | "rooms" | "classGroups" | "subjects" | "agents" | "inputs";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "teachers", label: "Teachers" },
@@ -12,6 +12,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "classGroups", label: "Classes" },
   { id: "subjects", label: "Subjects" },
   { id: "agents", label: "Agents" },
+  { id: "inputs", label: "Schedule inputs" },
 ];
 
 const inputCls =
@@ -20,7 +21,7 @@ const labelCls = "text-[13px] font-medium";
 const primaryBtn =
   "h-9 cursor-pointer rounded-md bg-foreground px-4 text-sm font-medium text-background hover:bg-foreground/90 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none";
 
-export function AdminManager({ initial, agents }: { initial: Catalog; agents: AgentClientPublic[] }) {
+export function AdminManager({ initial, agents, inputs }: { initial: Catalog; agents: AgentClientPublic[]; inputs: { requirements: Array<LessonRequirement & { subjectName?: string; teacherName?: string; className?: string }>; availability: TeacherAvailability[]; termConfig: TermConfig } }) {
   const [tab, setTab] = useState<Tab>("teachers");
   const [catalog, setCatalog] = useState<Catalog>(initial);
   const [clients, setClients] = useState<AgentClientPublic[]>(agents);
@@ -43,6 +44,23 @@ export function AdminManager({ initial, agents }: { initial: Catalog; agents: Ag
   const [cLevel, setCLevel] = useState("");
   // Subject form
   const [sName, setSName] = useState("");
+  const [reqList, setReqList] = useState(inputs.requirements);
+  const [availList, setAvailList] = useState<TeacherAvailability[]>(inputs.availability);
+  const [cfgStart, setCfgStart] = useState(String(inputs.termConfig.dayStartMinutes));
+  const [cfgEnd, setCfgEnd] = useState(String(inputs.termConfig.dayEndMinutes));
+  const [cfgPeriod, setCfgPeriod] = useState(String(inputs.termConfig.periodMinutes));
+  const [rqClass, setRqClass] = useState("");
+  const [rqSubject, setRqSubject] = useState("");
+  const [rqTeacher, setRqTeacher] = useState("");
+  const [rqKind, setRqKind] = useState("teaching");
+  const [rqLessons, setRqLessons] = useState("1");
+  const [rqDuration, setRqDuration] = useState("60");
+  const [avTeacher, setAvTeacher] = useState("");
+  const [avWeekday, setAvWeekday] = useState("0");
+  const [avStart, setAvStart] = useState("07:00");
+  const [avEnd, setAvEnd] = useState("19:00");
+  const toMinutes = (v: string) => { const [h, m] = v.split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+  const toClock = (mins: number) => `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
   const [sCode, setSCode] = useState("");
 
   const post = async (url: string, body: unknown) => {
@@ -146,6 +164,47 @@ export function AdminManager({ initial, agents }: { initial: Catalog; agents: Ag
     }
   };
 
+  const submitTermConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    await post("/api/catalog/term-config", {
+      dayStartMinutes: Number(cfgStart),
+      dayEndMinutes: Number(cfgEnd),
+      periodMinutes: Number(cfgPeriod),
+    });
+  };
+
+  const submitRequirement = async (e: FormEvent) => {
+    e.preventDefault();
+    const data = await post("/api/catalog/requirements", {
+      classGroupId: rqClass,
+      subjectId: rqSubject || undefined,
+      teacherId: rqTeacher || undefined,
+      kind: rqKind,
+      lessonsPerWeek: Number(rqLessons),
+      durationMinutes: Number(rqDuration),
+    });
+    if (data?.requirement) setReqList((list) => [...list, data.requirement]);
+  };
+
+  const deleteRequirement = async (id: string) => {
+    if (await remove(`/api/catalog/requirements/${id}`)) setReqList((list) => list.filter((r) => r.id !== id));
+  };
+
+  const submitAvailability = async (e: FormEvent) => {
+    e.preventDefault();
+    const data = await post("/api/catalog/availability", {
+      teacherId: avTeacher,
+      weekday: Number(avWeekday),
+      startMinute: toMinutes(avStart),
+      endMinute: toMinutes(avEnd),
+    });
+    if (data?.availability) setAvailList((list) => [...list, data.availability]);
+  };
+
+  const deleteAvailability = async (id: string) => {
+    if (await remove(`/api/catalog/availability/${id}`)) setAvailList((list) => list.filter((a) => a.id !== id));
+  };
+
   const rowBtn = "h-8 cursor-pointer rounded-md px-2.5 text-[12.5px] font-medium ring-1 ring-border hover:bg-muted disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
   const deleteBtn = "h-8 cursor-pointer rounded-md px-2.5 text-[12.5px] font-medium text-destructive ring-1 ring-destructive/40 hover:bg-destructive/10 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
@@ -235,6 +294,77 @@ export function AdminManager({ initial, agents }: { initial: Catalog; agents: Ag
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {tab === "inputs" && (
+        <section aria-label="Schedule inputs" className="mt-5 flex flex-col gap-6">
+          <div>
+            <h2 className="text-[15px] font-semibold">School day</h2>
+            <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">Minutes from midnight. Example: 420 is 07:00, 1140 is 19:00. The solver places lessons only inside this window, in period-length slots.</p>
+            <form onSubmit={submitTermConfig} className="mt-3 grid gap-3 rounded-[12px] border border-border p-4 sm:grid-cols-4">
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="cfg-start">Day start (minutes)</label><input id="cfg-start" type="number" min={0} max={1439} required value={cfgStart} onChange={(e) => setCfgStart(e.target.value)} className={inputCls} /></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="cfg-end">Day end (minutes)</label><input id="cfg-end" type="number" min={1} max={1440} required value={cfgEnd} onChange={(e) => setCfgEnd(e.target.value)} className={inputCls} /></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="cfg-period">Period length (minutes)</label><input id="cfg-period" type="number" min={5} max={480} required value={cfgPeriod} onChange={(e) => setCfgPeriod(e.target.value)} className={inputCls} /></div>
+              <div className="flex items-end"><button type="submit" disabled={busy} className={primaryBtn}>Save day config</button></div>
+            </form>
+          </div>
+
+          <div>
+            <h2 className="text-[15px] font-semibold">Lesson requirements</h2>
+            <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">How many lessons per week the solver must place. Leave teacher blank to let the solver choose any teacher.</p>
+            <form onSubmit={submitRequirement} className="mt-3 grid gap-3 rounded-[12px] border border-border p-4 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-class">Class</label>
+                <select id="rq-class" required value={rqClass} onChange={(e) => setRqClass(e.target.value)} className={inputCls}><option value="">Select class</option>{catalog.classGroups.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-subject">Subject</label>
+                <select id="rq-subject" value={rqSubject} onChange={(e) => setRqSubject(e.target.value)} className={inputCls}><option value="">Any subject label</option>{catalog.subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-teacher">Teacher (optional)</label>
+                <select id="rq-teacher" value={rqTeacher} onChange={(e) => setRqTeacher(e.target.value)} className={inputCls}><option value="">Any teacher</option>{catalog.teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-kind">Kind</label>
+                <select id="rq-kind" value={rqKind} onChange={(e) => setRqKind(e.target.value)} className={inputCls}><option value="teaching">Teaching</option><option value="exam">Exam</option><option value="meeting">Meeting</option><option value="other">Other</option></select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-lessons">Lessons per week</label><input id="rq-lessons" type="number" min={1} max={40} required value={rqLessons} onChange={(e) => setRqLessons(e.target.value)} className={inputCls} /></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="rq-duration">Duration (minutes)</label><input id="rq-duration" type="number" min={5} max={480} required value={rqDuration} onChange={(e) => setRqDuration(e.target.value)} className={inputCls} /></div>
+              <div className="flex items-end sm:col-span-3"><button type="submit" disabled={busy} className={primaryBtn}>Add requirement</button></div>
+            </form>
+            <ul className="mt-4 divide-y divide-border rounded-[12px] border border-border">
+              {reqList.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-medium">{r.className ?? r.classGroupId} · {r.subjectName ?? "No subject"}</p>
+                    <p className="text-[12.5px] text-muted-foreground">{r.lessonsPerWeek} per week · {r.durationMinutes} min · {r.kind}{r.teacherName ? ` · ${r.teacherName}` : " · any teacher"}</p>
+                  </div>
+                  <button type="button" disabled={busy} onClick={() => void deleteRequirement(r.id)} className={deleteBtn}>Delete</button>
+                </li>
+              ))}
+              {reqList.length === 0 ? <li className="px-4 py-3 text-[13px] text-muted-foreground">No requirements yet. The solver has nothing to place until you add some.</li> : null}
+            </ul>
+          </div>
+
+          <div>
+            <h2 className="text-[15px] font-semibold">Teacher availability</h2>
+            <p className="mt-1 max-w-2xl text-[13px] leading-5 text-muted-foreground">Optional windows per weekday. A teacher with no windows for a weekday is treated as unavailable that day by the solver.</p>
+            <form onSubmit={submitAvailability} className="mt-3 grid gap-3 rounded-[12px] border border-border p-4 sm:grid-cols-4">
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="av-teacher">Teacher</label>
+                <select id="av-teacher" required value={avTeacher} onChange={(e) => setAvTeacher(e.target.value)} className={inputCls}><option value="">Select teacher</option>{catalog.teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="av-day">Weekday</label>
+                <select id="av-day" value={avWeekday} onChange={(e) => setAvWeekday(e.target.value)} className={inputCls}>{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => <option key={d} value={i}>{d}</option>)}</select></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="av-start">Start</label><input id="av-start" type="time" required value={avStart} onChange={(e) => setAvStart(e.target.value)} className={inputCls} /></div>
+              <div className="flex flex-col gap-1.5"><label className={labelCls} htmlFor="av-end">End</label><input id="av-end" type="time" required value={avEnd} onChange={(e) => setAvEnd(e.target.value)} className={inputCls} /></div>
+              <div className="flex items-end sm:col-span-4"><button type="submit" disabled={busy} className={primaryBtn}>Add availability</button></div>
+            </form>
+            <ul className="mt-4 divide-y divide-border rounded-[12px] border border-border">
+              {availList.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-medium">{catalog.teachers.find((teacher) => teacher.id === a.teacherId)?.name ?? a.teacherId}</p>
+                    <p className="text-[12.5px] text-muted-foreground">{["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][a.weekday]} · {toClock(a.startMinute)} to {toClock(a.endMinute)}</p>
+                  </div>
+                  <button type="button" disabled={busy} onClick={() => void deleteAvailability(a.id)} className={deleteBtn}>Delete</button>
+                </li>
+              ))}
+              {availList.length === 0 ? <li className="px-4 py-3 text-[13px] text-muted-foreground">No availability windows. Without them the solver treats every teacher as available Monday to Friday in the day window.</li> : null}
+            </ul>
+          </div>
         </section>
       )}
 

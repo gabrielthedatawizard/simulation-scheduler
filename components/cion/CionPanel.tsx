@@ -179,6 +179,28 @@ export function CionPanel({
         }
     }
 
+    const runGenerate = async () => {
+        setToolBusy(true)
+        try {
+            const res = await fetch('/api/agent/schedule/generate', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({}),
+            })
+            const data = await res.json().catch(() => ({}))
+            setToolText(
+                res.ok && data.activity
+                    ? `Proposal recorded: ${data.activity.summary}. Approve it above when ready.`
+                    : (data.error ?? 'Schedule generation failed.')
+            )
+        } catch {
+            setToolText('Schedule generation failed. Check the solver service connection.')
+        } finally {
+            setToolBusy(false)
+            void refreshActivity()
+        }
+    }
+
     const decide = async (entry: AuditEntry, decision: 'approve' | 'reject') => {
         setDecidingId(entry.id)
         try {
@@ -342,7 +364,7 @@ export function CionPanel({
                     </section>
 
                     <section aria-label="Cion read-only tools" className="rounded-[12px] bg-card p-3.5 ring-1 ring-(--line)">
-                        <p className="font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">Read-only checks</p>
+                        <p className="font-mono text-[10.5px] tracking-[0.06em] text-muted-foreground uppercase">Schedule tools</p>
                         <div className="mt-2.5 flex flex-wrap gap-2">
                             <button type="button" disabled={toolBusy} onClick={() => void runTool('summarize-today')} className={cn('h-8 cursor-pointer rounded-[8px] px-3 text-[12.5px] font-medium ring-1 ring-(--line) hover:bg-(--board) disabled:opacity-40', focusRing)}>
                                 Summarize today
@@ -355,6 +377,9 @@ export function CionPanel({
                             </button>
                             <button type="button" disabled={toolBusy} onClick={() => void runTool('find-duplicates')} className={cn('h-8 cursor-pointer rounded-[8px] px-3 text-[12.5px] font-medium ring-1 ring-(--line) hover:bg-(--board) disabled:opacity-40', focusRing)}>
                                 Find duplicates
+                            </button>
+                            <button type="button" disabled={toolBusy} onClick={() => void runGenerate()} className={cn('h-8 cursor-pointer rounded-[8px] bg-foreground px-3 text-[12.5px] font-medium text-background hover:bg-foreground/90 disabled:opacity-40', focusRing)}>
+                                Generate week schedule
                             </button>
                         </div>
                         {toolText ? <p className="mt-2.5 text-[12.5px] leading-5 whitespace-pre-line text-muted-foreground">{toolText}</p> : null}

@@ -204,7 +204,8 @@ npm run dev        # http://localhost:3000
 - [x] Cion AI agent layer: agent-kit bridge, secret-gated proposals, human approval, audit trail
 - [x] Printable class/teacher timetables and catalog management screens
 - [ ] Auth + roles (admin, teacher, student views)
-- [ ] Python OR-Tools solver service: generate & repair whole timetables
+- [x] Python OR-Tools solver service code (`solver-service/`): CP-SAT placement of scoped requirements, wired into chat, MCP, panel, and REST generation as one approval-gated batch proposal
+- [ ] Deploy the solver service (Render/Fly/Railway) and set `SOLVER_URL`; add repair mode for existing timetables
 - [ ] Imports (CSV/Excel class lists), iCal/Google Calendar export, print views
 
 Design credit: [Panelo UI](https://paneloui.com) `dashboard-pages-13` (MIT).

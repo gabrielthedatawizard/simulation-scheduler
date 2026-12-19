@@ -21,6 +21,7 @@ export function GET() {
         decide: "POST /api/agent/activity/:id/decide",
         tools: "POST /api/agent/tools",
         stats: "GET /api/agent/stats",
+        generateSchedule: "POST /api/agent/schedule/generate",
       },
       browserBridge: {
         description:
@@ -50,6 +51,8 @@ export function GET() {
       { name: "get_proposal", scope: "read" },
       { name: "find_duplicates", scope: "read" },
       { name: "get_agent_stats", scope: "read" },
+      { name: "list_requirements", scope: "read" },
+      { name: "generate_schedule", scope: "propose" },
       { name: "propose_lesson", scope: "propose" },
       { name: "propose_teacher", scope: "propose" },
       { name: "propose_delete_lesson", scope: "propose" },
